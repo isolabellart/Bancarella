@@ -1,0 +1,1679 @@
+@import "tailwindcss";
+@config "../tailwind.config.cjs";
+@source "../index.html";
+@source "./**/*.{js,jsx,ts,tsx}";
+@source inline("
+  rounded-3xl rounded-2xl rounded-xl
+  bg-slate-900 bg-slate-950
+  ring-1 ring-2 ring-white/10 ring-white/15 ring-white/20
+  border-slate-800 border-slate-800/60
+  text-white/70 text-slate-300/80
+");
+
+@theme {
+  --default-ring-width: 3px;
+  --default-ring-color: var(--color-indigo-500);
+}
+
+/* Globally thicken ring utilities so 1/2px outlines match the old v3 feel */
+@layer utilities {
+  .ring-1 { --tw-ring-width: 2px; }
+  .ring-2 { --tw-ring-width: 3px; }
+}
+
+:root { color-scheme: dark; }
+
+/* -------- Typography via CSS variables (admin-controlled) -------- */
+:root {
+  --font-display: "Space Grotesk", system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji","Segoe UI Emoji", "Segoe UI Symbol";
+  --font-body: "Inter", system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji","Segoe UI Emoji", "Segoe UI Symbol";
+  --ct-accent: #6366f1;
+  --ct-accentSoft: rgba(99, 102, 241, 0.16);
+  --ct-surface: #0f172a;
+  --ct-surfaceAlt: #111827;
+  --ct-text: #e5e7eb;
+  --ct-muted: #94a3b8;
+  --ct-border: rgba(255, 255, 255, 0.08);
+}
+body { font-family: var(--font-body); }
+h1,h2,h3,h4,.heading { font-family: var(--font-display); letter-spacing: -0.01em; }
+
+/* Subtle grey-purple loading background (no disco animation) */
+.btn-loading {
+  /* base fallback color */
+  background-color: #3d3a56; /* muted grey-purple */
+  /* a very gentle vertical gradient for depth */
+  background-image: linear-gradient(180deg, rgba(99, 102, 241, 0.16), rgba(2, 6, 23, 0.25));
+  background-size: 100% 100%;
+  transition: background-color 200ms ease, opacity 200ms ease;
+}
+
+/* -------- Skeleton cards for Home grid -------- */
+.skel {
+  border-radius: 1.5rem;            /* rounded-3xl */
+  background-color: #0f172a;        /* slate-900 */
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.1); /* ring-1 ring-white/10 */
+  overflow: hidden;
+}
+.skel-img {
+  width: 100%;
+  aspect-ratio: 4 / 3;              /* aspect-[4/3] */
+  background-color: #1e293b;        /* slate-800 */
+}
+.skel-line {
+  height: 1rem;                     /* h-4 */
+  border-radius: 0.25rem;           /* default rounded */
+  background-color: #1e293b;        /* slate-800 */
+}
+.skel-anim {
+  background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.06), rgba(255,255,255,0));
+  background-size: 200% 100%;
+  animation: skel 1.2s ease-in-out infinite;
+}
+@keyframes skel { 0%{background-position: 200% 0} 100%{background-position: -200% 0} }
+
+/* -------- Motion preferences -------- */
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+
+/* Safelist dynamic radius classes used via settings (Tailwind JIT keep) */
+@source inline("rounded-xl rounded-2xl rounded-3xl");
+
+/* -------------------------------------------------------------------
+   Checkout primary call-to-action (Pay Now) - theme aware
+   ------------------------------------------------------------------- */
+.pay-now-btn {
+  color: #f6f7fb !important;
+  background: linear-gradient(135deg, #5e68cc, #4d56b5);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  padding: 0.75rem 1.25rem;
+  font-weight: 600;
+  transition: transform 120ms ease, box-shadow 160ms ease, opacity 120ms ease;
+  box-shadow: none;
+}
+.pay-now-btn:hover {
+  background: linear-gradient(135deg, #5660c3, #4651ac);
+  box-shadow: none;
+}
+.pay-now-btn:active {
+  transform: translateY(1px);
+}
+.pay-now-btn:focus-visible {
+  outline: 2px solid rgba(95, 108, 245, 0.5);
+  outline-offset: 2px;
+}
+
+[data-theme='ember'] .pay-now-btn {
+  background: linear-gradient(135deg, #f5b04c, #e98a1c);
+  box-shadow: none;
+  border-color: rgba(233, 138, 28, 0.22);
+  color: #0c111b !important;
+}
+[data-theme='ember'] .pay-now-btn:hover {
+  background: linear-gradient(135deg, #f6bf64, #ed9b3a);
+}
+
+[data-theme='light'] .pay-now-btn {
+  background: linear-gradient(135deg, #a06a45, #845437);
+  color: #fff !important;
+  border-color: rgba(202, 184, 168, 0.8);
+  box-shadow: none;
+}
+[data-theme='light'] .pay-now-btn:hover {
+  background: linear-gradient(135deg, #965f3d, #7a4c32);
+}
+
+/* -------------------------------------------------------------------
+   Free shipping pill - theme aware
+   ------------------------------------------------------------------- */
+.free-shipping-pill {
+  background-color: #101437;
+  color: #e0f2fe;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+[data-theme='ember'] .free-shipping-pill {
+  background-color: rgba(249, 115, 22, 0.18);
+  color: #fed7aa;
+}
+
+.data-theme-fix{} /* noop holder to keep block structure */
+[data-theme='light'] .free-shipping-pill {
+  background-color: rgba(163, 104, 60, 0.16);
+  color: #6b3b1a;
+}
+
+/* View overlay pill: always use light text; tweak gradient in light theme */
+.view-pill {
+  color: #f9fafb;
+}
+[data-theme='light'] .view-pill {
+  background-image: linear-gradient(to top, rgba(31,27,22,0.72), transparent);
+}
+
+/* ===================================================================
+   EMBER NIGHT THEME (dark navy + orange accent)
+   -------------------------------------------------------------------
+   Activated when <html data-theme="ember"> is present.
+   Keeps a dark canvas but uses a deep blue-grey background and warm
+   orange accents inspired by the reference screenshot.
+   =================================================================== */
+
+:root {
+  --em-bg: #0b1018;         /* deep navy background */
+  --em-surface: #141a23;    /* primary card surface */
+  --em-surface2: #1b2230;   /* secondary surface */
+  --em-text: #f9fafb;       /* near-white text */
+  --em-muted: #cbd5f5;      /* soft desaturated blue-grey */
+  --em-border: #1f2937;     /* subtle border */
+  --em-accent: #f97316;     /* warm orange accent */
+  --em-accent-soft: rgba(249, 115, 22, 0.09);
+}
+
+[data-theme='ember'] {
+  color-scheme: dark;
+  --site-accent: var(--em-accent);
+  --site-hover-bg: #d8b363;
+  --site-hover-fg: #11110f;
+}
+
+[data-theme='ember'] body {
+  background-color: var(--em-bg);
+  color: var(--em-text);
+}
+
+/* Map common dark surfaces to Ember tones */
+[data-theme='ember'] .bg-slate-950 { background-color: var(--em-bg) !important; }
+[data-theme='ember'] .bg-slate-900 { background-color: var(--em-surface) !important; }
+[data-theme='ember'] .bg-slate-800 { background-color: var(--em-surface2) !important; }
+
+/* Subtle header glass on dark navy */
+[data-theme='ember'] .bg-black\/20 {
+  background-color: rgba(7, 10, 18, 0.65) !important;
+}
+
+/* Rings & borders softened */
+[data-theme='ember'] .ring-white\/10,
+[data-theme='ember'] .ring-white\/15,
+[data-theme='ember'] .ring-white\/20 {
+  --tw-ring-color: var(--em-border) !important;
+}
+[data-theme='ember'] .border-white\/10,
+[data-theme='ember'] .border-white\/20 {
+  border-color: var(--em-border) !important;
+}
+
+/* Text utilities stay mostly white; nudge "muted" tones toward blue-grey */
+[data-theme='ember'] .text-white\/80,
+[data-theme='ember'] .text-white\/70,
+[data-theme='ember'] .text-white\/60,
+[data-theme='ember'] .text-white\/50,
+[data-theme='ember'] .text-white\/40 {
+  color: var(--em-muted) !important;
+}
+
+/* Accent buttons / links: swap indigo for warm orange */
+[data-theme='ember'] .bg-indigo-500\/90,
+[data-theme='ember'] .bg-indigo-500\/80,
+[data-theme='ember'] .hover\:bg-indigo-500:hover {
+  background-color: var(--em-accent) !important;
+  color: #ffffff !important;
+}
+[data-theme='ember'] .bg-indigo-500\/70,
+[data-theme='ember'] .bg-indigo-500\/60 {
+  background-color: var(--em-accent) !important;
+  color: #ffffff !important;
+}
+[data-theme='ember'] .bg-indigo-500\/15 {
+  background-color: var(--em-accent-soft) !important;
+  color: var(--em-accent) !important;
+}
+[data-theme='ember'] .text-indigo-100,
+[data-theme='ember'] .text-indigo-200,
+[data-theme='ember'] .text-indigo-200\/80 {
+  color: var(--em-accent) !important;
+}
+[data-theme='ember'] .bg-indigo-400 {
+  background-color: var(--em-accent) !important;
+}
+
+/* Skeleton cards in Ember theme */
+[data-theme='ember'] .skel {
+  background-color: var(--em-surface) !important;
+  box-shadow: inset 0 0 0 1px rgba(15,23,42,0.65);
+}
+[data-theme='ember'] .skel-img,
+[data-theme='ember'] .skel-line {
+  background-color: var(--em-surface2) !important;
+}
+
+/* Loading button tone in Ember */
+[data-theme='ember'] .btn-loading {
+  background-color: #1e2534;
+  background-image: linear-gradient(180deg, rgba(249, 115, 22, 0.22), rgba(7, 10, 18, 0.6));
+}
+
+/* Footer + small pills remain readable on navy */
+[data-theme='ember'] footer {
+  border-color: var(--em-border) !important;
+}
+
+/* ===================================================================
+   LIGHT ATELIER THEME (beige) - runtime, no Tailwind rebuild needed
+   -------------------------------------------------------------------
+   We override common Tailwind utility colors used in the app when
+   <html data-theme="light"> is present. Dark stays exactly as-is.
+   =================================================================== */
+
+/* Tokens for Light Atelier */
+:root {
+  --lt-bg: #F5EFE6;        /* warm beige */
+  --lt-surface: #FFFBF5;   /* off-white card */
+  --lt-surface2: #F2E9DF;  /* pale almond */
+  --lt-text: #1F1B16;      /* rich charcoal */
+  --lt-muted: #6F655C;     /* warm gray */
+  --lt-border: #E8DFD6;    /* linen */
+  --lt-ring: #D9CFC5;      /* sand */
+  --lt-accent: #A3683C;    /* cocoa/terracotta */
+  --lt-accent-hover: #8F5C36;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --site-accent: var(--lt-accent);
+  --site-hover-bg: #d8b363;
+  --site-hover-fg: #11110f;
+}
+
+/* Base canvas & default text */
+[data-theme='light'] body {
+  background-color: var(--lt-bg);
+  color: var(--lt-text);
+}
+
+/* Ensure headings/subheadings readable on beige */
+[data-theme='light'] h1,
+[data-theme='light'] h2,
+[data-theme='light'] h3,
+[data-theme='light'] h4,
+[data-theme='light'] .heading {
+  color: var(--lt-text) !important;
+}
+
+/* Map dark surfaces to light ones */
+[data-theme='light'] .bg-slate-950 { background-color: var(--lt-bg) !important; }
+[data-theme='light'] .bg-slate-950\/90,
+[data-theme='light'] .bg-slate-950\/80 { background-color: rgba(245, 239, 230, 0.88) !important; }
+[data-theme='light'] .bg-slate-900 { background-color: var(--lt-surface) !important; }
+[data-theme='light'] .bg-slate-900\/95 { background-color: rgba(255, 251, 245, 0.95) !important; }
+[data-theme='light'] .bg-slate-900\/80,
+[data-theme='light'] .bg-slate-900\/70 { background-color: rgba(255, 251, 245, 0.82) !important; }
+[data-theme='light'] .bg-slate-800 { background-color: var(--lt-surface2) !important; }
+[data-theme='light'] .bg-slate-800\/70 { background-color: rgba(242, 233, 223, 0.7) !important; }
+
+/* Header translucency */
+[data-theme='light'] .bg-black\/20 { background-color: rgba(0,0,0,0.06) !important; }
+[data-theme='light'] .supports-\[backdrop-filter\]\:bg-white\/5 { background-color: rgba(255,255,255,0.55) !important; }
+
+/* Rings & borders */
+[data-theme='light'] .ring-white\/10,
+[data-theme='light'] .ring-white\/15,
+[data-theme='light'] .ring-white\/20 { --tw-ring-color: var(--lt-border) !important; }
+[data-theme='light'] .border-white\/10,
+[data-theme='light'] .border-white\/20 { border-color: var(--lt-border) !important; }
+
+/* -------------------------------------------------------------------
+   TEXT: convert any "white text" utilities to dark text in Light Atelier
+   Covers titles, buttons, footers, totals, labels, QR modal, etc.
+   ------------------------------------------------------------------- */
+
+/* Plain white and near-white text */
+[data-theme='light'] .text-white        { color: var(--lt-text) !important; }
+[data-theme='light'] .text-white\/95    { color: var(--lt-text) !important; }
+[data-theme='light'] .text-white\/90    { color: var(--lt-text) !important; }
+[data-theme='light'] .text-white\/85    { color: var(--lt-text) !important; }
+
+/* Keep these mappings for “muted” tints */
+[data-theme='light'] .text-white\/80 { color: var(--lt-muted) !important; }
+[data-theme='light'] .text-white\/70 { color: var(--lt-muted) !important; opacity: 0.95; }
+[data-theme='light'] .text-white\/60 { color: var(--lt-muted) !important; opacity: 0.85; }
+[data-theme='light'] .text-white\/50 { color: var(--lt-muted) !important; opacity: 0.8; }
+[data-theme='light'] .text-white\/40 { color: var(--lt-muted) !important; opacity: 0.65; }
+[data-theme='light'] .text-white\/30 { color: var(--lt-muted) !important; opacity: 0.55; }
+[data-theme='light'] .text-white\/20 { color: var(--lt-muted) !important; opacity: 0.45; }
+[data-theme='light'] .text-white\/10 { color: var(--lt-muted) !important; opacity: 0.35; }
+
+/* Common grey/near-white aliases sometimes used by components */
+[data-theme='light'] .text-slate-50,
+[data-theme='light'] .text-gray-50,
+[data-theme='light'] .text-zinc-50,
+[data-theme='light'] .text-neutral-50,
+[data-theme='light'] .text-stone-50,
+[data-theme='light'] .text-slate-100,
+[data-theme='light'] .text-gray-100,
+[data-theme='light'] .text-zinc-100,
+[data-theme='light'] .text-neutral-100,
+[data-theme='light'] .text-stone-100 {
+  color: var(--lt-text) !important;
+}
+
+/* Links & inline actions (e.g., "Read more", back links) default to dark */
+[data-theme='light'] a:not(.no-theme-color) {
+  color: var(--lt-text);
+}
+[data-theme='light'] a:hover:not(.no-theme-color) {
+  opacity: 0.9;
+}
+
+/* Placeholders (e.g., "Contact (at least one)", "Notes (Optional)") */
+[data-theme='light'] ::placeholder {
+  color: var(--lt-muted);
+  opacity: 1;
+}
+
+/* Icon strokes/fills that were forced white */
+[data-theme='light'] .fill-white  { fill:  var(--lt-text) !important; }
+[data-theme='light'] .stroke-white{ stroke: var(--lt-text) !important; }
+
+/* -------------------------------------------------------------------
+   BUTTONS
+   ------------------------------------------------------------------- */
+
+/* Neutral buttons that relied on dark surfaces now become light,
+   so ensure label text is dark */
+[data-theme='light'] .bg-slate-900,
+[data-theme='light'] .bg-slate-950 {
+  color: var(--lt-text) !important;
+}
+
+/* Accent buttons (brownish background in Light Atelier):
+   keep the warm cocoa background AND make the label WHITE. */
+[data-theme='light'] .bg-indigo-500\/90,
+[data-theme='light'] .bg-indigo-500\/80,
+[data-theme='light'] .hover\:bg-indigo-500:hover {
+  background-color: var(--lt-accent) !important;
+  color: #ffffff !important; /* white label on brownish background */
+}
+[data-theme='light'] .bg-indigo-500\/70,
+[data-theme='light'] .bg-indigo-500\/60 {
+  background-color: var(--lt-accent) !important;
+  color: #ffffff !important;
+}
+[data-theme='light'] .bg-indigo-500\/15 {
+  background-color: rgba(163, 104, 60, 0.16) !important;
+  color: var(--lt-accent) !important;
+}
+[data-theme='light'] .text-indigo-100,
+[data-theme='light'] .text-indigo-200,
+[data-theme='light'] .text-indigo-200\/80 {
+  color: var(--lt-accent) !important;
+}
+
+/* The little ping dot on Cart keeps the accent tone */
+[data-theme='light'] .bg-indigo-400 { background-color: var(--lt-accent) !important; }
+
+/* Skeleton tweaks in light theme */
+[data-theme='light'] .skel {
+  background-color: var(--lt-surface) !important;
+  box-shadow: inset 0 0 0 1px var(--lt-border);
+}
+[data-theme='light'] .skel-img,
+[data-theme='light'] .skel-line {
+  background-color: var(--lt-surface2) !important;
+}
+
+/* Loading button tone in light mode */
+[data-theme='light'] .btn-loading {
+  background-color: #E5D8C7;
+  background-image: linear-gradient(180deg, rgba(163, 104, 60, 0.12), rgba(31, 27, 22, 0.05));
+}
+
+/* -------------------------------------------------------------------
+   Product card price pill inside dark bubble (Home): keep text WHITE
+   ------------------------------------------------------------------- */
+[data-theme='light'] .bg-black\/55.backdrop-blur-sm.ring-white\/20 {
+  color: #ffffff !important;
+}
+[data-theme='light'] .bg-black\/60 { background-color: rgba(31, 27, 22, 0.28) !important; }
+[data-theme='light'] .bg-black\/40 { background-color: rgba(31, 27, 22, 0.18) !important; }
+[data-theme='light'] .bg-black\/30 { background-color: rgba(31, 27, 22, 0.12) !important; }
+[data-theme='light'] .bg-black\/20 { background-color: rgba(31, 27, 22, 0.08) !important; }
+[data-theme='light'] .bg-black\/10 { background-color: rgba(31, 27, 22, 0.04) !important; }
+
+/* Light Atelier: keep lightbox arrows and zoom indicator readable */
+[data-theme='light'] .lightbox-arrow {
+  background-color: rgba(31, 27, 22, 0.85) !important;
+  color: #f9fafb !important;
+}
+[data-theme='light'] .zoom-indicator-pill {
+  background-color: rgba(31, 27, 22, 0.9) !important;
+  color: #f9fafb !important;
+  border-color: rgba(31, 27, 22, 0.96) !important;
+}
+
+[data-theme='light'] .sold-pill,
+[data-theme='light'] .sold-overlay {
+  background-color: rgba(31, 27, 22, 0.85) !important;
+  color: #f9fafb !important;
+  border-color: rgba(31, 27, 22, 0.96) !important;
+}
+
+[data-theme='light'] .cart-toast-panel {
+  color: var(--lt-text) !important;
+  box-shadow: 0 24px 60px rgba(163, 104, 60, 0.18) !important;
+}
+[data-theme='light'] .cart-toast-panel .text-white {
+  color: var(--lt-text) !important;
+}
+[data-theme='light'] .cart-toast-panel .text-white\/60 {
+  color: var(--lt-muted) !important;
+}
+[data-theme='light'] .cart-toast-panel .bg-slate-800 {
+  background-color: rgba(242, 233, 223, 0.92) !important;
+  color: var(--lt-muted) !important;
+}
+[data-theme='light'] .cart-toast-panel img {
+  background-color: rgba(0, 0, 0, 0.08) !important;
+}
+
+/* ===================================================================
+   CUSTOM THEME (admin-defined tokens) - data-theme="custom"
+   =================================================================== */
+[data-theme='custom'] {
+  color-scheme: dark;
+  --site-accent: var(--ct-accent);
+  --site-hover-bg: #d8b363;
+  --site-hover-fg: #11110f;
+}
+[data-theme='custom'] body {
+  background-color: var(--ct-surface);
+  color: var(--ct-text);
+}
+[data-theme='custom'] .bg-slate-950 { background-color: var(--ct-surface) !important; }
+[data-theme='custom'] .bg-slate-950\/90,
+[data-theme='custom'] .bg-slate-950\/80 { background-color: var(--ct-surface) !important; }
+[data-theme='custom'] .bg-slate-900 { background-color: var(--ct-surface) !important; }
+[data-theme='custom'] .bg-slate-800 { background-color: var(--ct-surfaceAlt) !important; }
+[data-theme='custom'] .bg-black\/20 { background-color: rgba(0, 0, 0, 0.45) !important; }
+[data-theme='custom'] .ring-white\/10,
+[data-theme='custom'] .ring-white\/15,
+[data-theme='custom'] .ring-white\/20 { --tw-ring-color: var(--ct-border) !important; }
+[data-theme='custom'] .border-white\/10,
+[data-theme='custom'] .border-white\/20 { border-color: var(--ct-border) !important; }
+[data-theme='custom'] .text-white,
+[data-theme='custom'] .text-white\/95,
+[data-theme='custom'] .text-white\/90,
+[data-theme='custom'] .text-white\/85 { color: var(--ct-text) !important; }
+[data-theme='custom'] .text-white\/80,
+[data-theme='custom'] .text-white\/70,
+[data-theme='custom'] .text-white\/60,
+[data-theme='custom'] .text-white\/50,
+[data-theme='custom'] .text-white\/40,
+[data-theme='custom'] .text-white\/30,
+[data-theme='custom'] .text-white\/20,
+[data-theme='custom'] .text-white\/10 { color: var(--ct-muted) !important; }
+[data-theme='custom'] .bg-indigo-500\/90,
+[data-theme='custom'] .bg-indigo-500\/80,
+[data-theme='custom'] .hover\:bg-indigo-500:hover {
+  background-color: var(--ct-accent) !important;
+  color: #ffffff !important;
+}
+[data-theme='custom'] .bg-indigo-500\/70,
+[data-theme='custom'] .bg-indigo-500\/60 { background-color: var(--ct-accent) !important; color: #ffffff !important; }
+[data-theme='custom'] .bg-indigo-500\/15 { background-color: var(--ct-accentSoft) !important; color: var(--ct-accent) !important; }
+[data-theme='custom'] .text-indigo-100,
+[data-theme='custom'] .text-indigo-200,
+[data-theme='custom'] .text-indigo-200\/80 { color: var(--ct-accent) !important; }
+[data-theme='custom'] .bg-indigo-400 { background-color: var(--ct-accent) !important; }
+[data-theme='custom'].theme-preview,
+[data-theme='custom'] .theme-preview {
+  color: var(--ct-text);
+}
+[data-theme='custom'] .theme-preview .text-white,
+[data-theme='custom'] .theme-preview .text-white\/95,
+[data-theme='custom'] .theme-preview .text-white\/90,
+[data-theme='custom'] .theme-preview .text-white\/85,
+[data-theme='custom'] .theme-preview .text-white\/80,
+[data-theme='custom'] .theme-preview .text-white\/70,
+[data-theme='custom'] .theme-preview .text-white\/60,
+[data-theme='custom'] .theme-preview .text-white\/50,
+[data-theme='custom'] .theme-preview .text-white\/40,
+[data-theme='custom'] .theme-preview .text-white\/30,
+[data-theme='custom'] .theme-preview .text-white\/20,
+[data-theme='custom'] .theme-preview .text-white\/10 {
+  color: var(--ct-text) !important;
+}
+[data-theme='custom'] .theme-preview .text-slate-50,
+[data-theme='custom'] .theme-preview .text-slate-100,
+[data-theme='custom'] .theme-preview .text-slate-200,
+[data-theme='custom'] .theme-preview .text-slate-300,
+[data-theme='custom'] .theme-preview .text-slate-400,
+[data-theme='custom'] .theme-preview .text-slate-500 {
+  color: var(--ct-muted) !important;
+}
+[data-theme='custom'] .skel { background-color: var(--ct-surfaceAlt) !important; box-shadow: inset 0 1px 0 rgba(0,0,0,0.1); }
+[data-theme='custom'] .skel-img,
+[data-theme='custom'] .skel-line { background-color: rgba(255, 255, 255, 0.06) !important; }
+[data-theme='custom'] .btn-loading {
+  background-color: var(--ct-accent);
+  background-image: linear-gradient(180deg, var(--ct-accentSoft), rgba(0,0,0,0.2));
+}
+[data-theme='custom'] .pay-now-btn {
+  background: var(--ct-accent);
+  border-color: var(--ct-border);
+  color: #fff !important;
+}
+[data-theme='custom'] .free-shipping-pill {
+  background-color: var(--ct-accentSoft);
+  color: var(--ct-accent);
+}
+
+
+/* Translucent accent glass header: the page remains visible beneath it. */
+.site-header-accent-gradient {
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--site-accent, var(--ct-accent, #B8734F)) 12%, transparent) 0%,
+    color-mix(in srgb, var(--site-accent, var(--ct-accent, #B8734F)) 28%, transparent) 48%,
+    color-mix(in srgb, var(--site-accent, var(--ct-accent, #B8734F)) 44%, transparent) 100%
+  );
+  border: 0;
+  box-shadow: none;
+}
+
+
+/* Header contrast and active accent for the warm light presets. */
+[data-theme="light"] .site-header-accent-gradient,
+[data-theme="enhanced-light"] .site-header-accent-gradient {
+  color: #292B2A !important;
+}
+[data-theme="light"] .site-header-accent-gradient a,
+[data-theme="light"] .site-header-accent-gradient button,
+[data-theme="enhanced-light"] .site-header-accent-gradient a,
+[data-theme="enhanced-light"] .site-header-accent-gradient button {
+  color: #F5F0E6;
+}
+
+/* Gallery and cart use the same restrained gold hover as the artwork action. */
+@media (hover: hover) and (pointer: fine) {
+  .site-nav-gold-hover:hover {
+    background-color: var(--site-hover-bg, #d8b363) !important;
+    color: var(--site-hover-fg, #11110f) !important;
+    translate: 0 -1px;
+    box-shadow: 0 0 0 1px var(--site-hover-bg, #d8b363), 0 7px 18px rgba(20, 18, 15, 0.16);
+  }
+
+  .site-nav-gold-hover:hover svg {
+    color: var(--site-hover-fg, #11110f) !important;
+  }
+}
+
+/* Subtle public-site interactions: short, transform-only feedback. */
+.site-nav-control,
+.site-nav-avatar,
+.site-nav-menu-action,
+.product-add-to-cart {
+  transition:
+    translate 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    scale 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease,
+    background-color 180ms ease,
+    color 180ms ease,
+    border-color 180ms ease;
+}
+
+.site-nav-menu-action {
+  display: block;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .site-nav-control:hover,
+  .site-nav-avatar:hover,
+  .site-nav-menu-action:hover {
+    translate: 0 -1px;
+    box-shadow: 0 5px 15px rgba(20, 18, 15, 0.16);
+  }
+
+  .product-detail-page .product-add-to-cart:not(:disabled):hover,
+  [data-theme="custom"] .product-detail-page .product-add-to-cart:not(:disabled):hover {
+    background-color: var(--site-hover-bg, #d8b363) !important;
+    color: var(--site-hover-fg, #11110f) !important;
+    border-color: var(--site-hover-bg, #d8b363) !important;
+    translate: 0 -1px;
+    box-shadow: 0 7px 18px rgba(20, 18, 15, 0.16);
+  }
+}
+
+.site-nav-control:active,
+.site-nav-avatar:active,
+.site-nav-menu-action:active,
+.product-add-to-cart:not(:disabled):active {
+  translate: 0 0;
+  scale: 0.985;
+}
+
+.home-hero-logo,
+.home-hero-tagline {
+  backface-visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Disable the public hover lift without changing Tailwind's centering
+     translate on the product lightbox arrows. */
+  #root > div:not(.admin-shell) button:not(:disabled):hover,
+  #root > div:not(.admin-shell) a[class*="px-"][class*="rounded-"]:not(.cursor-not-allowed):hover {
+    transform: none !important;
+  }
+
+  /* These controls use the standalone translate property for their hover lift.
+     Keep the lightbox arrows' -translate-y-1/2 utility intact. */
+  #root > div:not(.admin-shell) button:not(:disabled):hover:not(.lightbox-arrow),
+  #root > div:not(.admin-shell) a[class*="px-"][class*="rounded-"]:not(.cursor-not-allowed):hover {
+    translate: 0 0 !important;
+  }
+
+  #root > div:not(.admin-shell) button:not(:disabled):active {
+    transform: none !important;
+    scale: 1 !important;
+  }
+
+  .site-nav-control,
+  .site-nav-avatar,
+  .site-nav-menu-action,
+  .product-add-to-cart {
+    transition: none !important;
+    translate: none !important;
+    scale: 1 !important;
+  }
+}
+
+
+/* ===================================================================
+   ISOLABELLART ENHANCED THEMES
+   Shared palette: ivory, charcoal, terracotta and warm gold.
+   =================================================================== */
+
+[data-theme="enhanced-light"] {
+  color-scheme: light;
+  --enh-bg: #F5F0E6;
+  --enh-surface: #FFFCF5;
+  --enh-surface-alt: #EAE2D6;
+  --enh-text: #292B2A;
+  --enh-muted: #6C6E67;
+  --enh-border: rgba(41, 43, 42, 0.14);
+  --enh-accent: #B8734F;
+  --enh-accent-soft: rgba(184, 115, 79, 0.14);
+  --enh-gold: #D8B363;
+  --site-accent: #B8734F;
+  --site-hover-bg: #D8B363;
+  --site-hover-fg: #11110F;
+}
+
+[data-theme="enhanced-dark"] {
+  color-scheme: dark;
+  --enh-bg: #1D201E;
+  --enh-surface: #292B2A;
+  --enh-surface-alt: #3A3C39;
+  --enh-text: #F5F0E6;
+  --enh-muted: #C4BFB4;
+  --enh-border: rgba(245, 240, 230, 0.14);
+  --enh-accent: #B8734F;
+  --enh-accent-soft: rgba(184, 115, 79, 0.19);
+  --enh-gold: #D8B363;
+  --site-accent: #B8734F;
+  --site-hover-bg: #D8B363;
+  --site-hover-fg: #11110F;
+}
+
+/* Canvas and surfaces */
+[data-theme="enhanced-light"] body,
+[data-theme="enhanced-dark"] body {
+  background-color: var(--enh-bg);
+  color: var(--enh-text);
+}
+
+[data-theme="enhanced-light"] .bg-slate-950 { background-color: var(--enh-bg) !important; }
+[data-theme="enhanced-light"] .bg-slate-950\/90,
+[data-theme="enhanced-light"] .bg-slate-950\/80 { background-color: rgba(245, 240, 230, 0.90) !important; }
+[data-theme="enhanced-light"] .bg-slate-900 { background-color: var(--enh-surface) !important; }
+[data-theme="enhanced-light"] .bg-slate-900\/95 { background-color: rgba(255, 252, 245, 0.95) !important; }
+[data-theme="enhanced-light"] .bg-slate-900\/90,
+[data-theme="enhanced-light"] .bg-slate-900\/80,
+[data-theme="enhanced-light"] .bg-slate-900\/70 { background-color: rgba(255, 252, 245, 0.86) !important; }
+[data-theme="enhanced-light"] .bg-slate-800,
+[data-theme="enhanced-light"] .bg-slate-800\/70,
+[data-theme="enhanced-light"] .bg-slate-700 { background-color: var(--enh-surface-alt) !important; }
+[data-theme="enhanced-light"] .bg-black\/20 { background-color: rgba(41, 43, 42, 0.08) !important; }
+
+[data-theme="enhanced-dark"] .bg-slate-950 { background-color: var(--enh-bg) !important; }
+[data-theme="enhanced-dark"] .bg-slate-950\/90,
+[data-theme="enhanced-dark"] .bg-slate-950\/80 { background-color: rgba(29, 32, 30, 0.92) !important; }
+[data-theme="enhanced-dark"] .bg-slate-900,
+[data-theme="enhanced-dark"] .bg-slate-900\/95,
+[data-theme="enhanced-dark"] .bg-slate-900\/90 { background-color: var(--enh-surface) !important; }
+[data-theme="enhanced-dark"] .bg-slate-900\/80,
+[data-theme="enhanced-dark"] .bg-slate-900\/70,
+[data-theme="enhanced-dark"] .bg-slate-800,
+[data-theme="enhanced-dark"] .bg-slate-800\/70,
+[data-theme="enhanced-dark"] .bg-slate-700 { background-color: var(--enh-surface-alt) !important; }
+[data-theme="enhanced-dark"] .bg-black\/20 { background-color: rgba(0, 0, 0, 0.22) !important; }
+
+/* Borders, rings and text */
+[data-theme="enhanced-light"] .ring-white\/10,
+[data-theme="enhanced-light"] .ring-white\/15,
+[data-theme="enhanced-light"] .ring-white\/20,
+[data-theme="enhanced-dark"] .ring-white\/10,
+[data-theme="enhanced-dark"] .ring-white\/15,
+[data-theme="enhanced-dark"] .ring-white\/20 {
+  --tw-ring-color: var(--enh-border) !important;
+}
+[data-theme="enhanced-light"] .border-white\/5,
+[data-theme="enhanced-light"] .border-white\/10,
+[data-theme="enhanced-light"] .border-white\/15,
+[data-theme="enhanced-light"] .border-white\/20,
+[data-theme="enhanced-dark"] .border-white\/5,
+[data-theme="enhanced-dark"] .border-white\/10,
+[data-theme="enhanced-dark"] .border-white\/15,
+[data-theme="enhanced-dark"] .border-white\/20 {
+  border-color: var(--enh-border) !important;
+}
+
+[data-theme="enhanced-light"] .text-white,
+[data-theme="enhanced-light"] .text-white\/95,
+[data-theme="enhanced-light"] .text-white\/90,
+[data-theme="enhanced-light"] .text-white\/85,
+[data-theme="enhanced-light"] .text-slate-50,
+[data-theme="enhanced-light"] .text-slate-100,
+[data-theme="enhanced-light"] .text-gray-50,
+[data-theme="enhanced-light"] .text-gray-100 {
+  color: var(--enh-text) !important;
+}
+[data-theme="enhanced-light"] .text-white\/80,
+[data-theme="enhanced-light"] .text-white\/70,
+[data-theme="enhanced-light"] .text-white\/60,
+[data-theme="enhanced-light"] .text-white\/50,
+[data-theme="enhanced-light"] .text-white\/40,
+[data-theme="enhanced-light"] .text-white\/30,
+[data-theme="enhanced-light"] .text-slate-200,
+[data-theme="enhanced-light"] .text-slate-300,
+[data-theme="enhanced-light"] .text-slate-400,
+[data-theme="enhanced-light"] .text-slate-500 {
+  color: var(--enh-muted) !important;
+}
+[data-theme="enhanced-dark"] .text-white\/95,
+[data-theme="enhanced-dark"] .text-white\/90,
+[data-theme="enhanced-dark"] .text-white\/85,
+[data-theme="enhanced-dark"] .text-white {
+  color: var(--enh-text) !important;
+}
+[data-theme="enhanced-dark"] .text-white\/80,
+[data-theme="enhanced-dark"] .text-white\/70,
+[data-theme="enhanced-dark"] .text-white\/60,
+[data-theme="enhanced-dark"] .text-white\/50,
+[data-theme="enhanced-dark"] .text-white\/40,
+[data-theme="enhanced-dark"] .text-white\/30 {
+  color: var(--enh-muted) !important;
+}
+
+[data-theme="enhanced-light"] a:not(.no-theme-color) { color: var(--enh-text); }
+[data-theme="enhanced-light"] ::placeholder { color: var(--enh-muted); opacity: 1; }
+[data-theme="enhanced-dark"] ::placeholder { color: var(--enh-muted); opacity: 1; }
+
+/* Accent controls, prices and status elements */
+[data-theme="enhanced-light"] .bg-indigo-500,
+[data-theme="enhanced-light"] [class~="bg-indigo-500/90"],
+[data-theme="enhanced-light"] [class~="bg-indigo-500/80"],
+[data-theme="enhanced-dark"] .bg-indigo-500,
+[data-theme="enhanced-dark"] [class~="bg-indigo-500/90"],
+[data-theme="enhanced-dark"] [class~="bg-indigo-500/80"] {
+  background-color: var(--enh-accent) !important;
+  color: #FFF9F1 !important;
+}
+[data-theme="enhanced-light"] .bg-indigo-500\/70,
+[data-theme="enhanced-light"] .bg-indigo-500\/60,
+[data-theme="enhanced-dark"] .bg-indigo-500\/70,
+[data-theme="enhanced-dark"] .bg-indigo-500\/60 {
+  background-color: var(--enh-accent) !important;
+  color: #FFF9F1 !important;
+}
+[data-theme="enhanced-light"] .bg-indigo-500\/15,
+[data-theme="enhanced-dark"] .bg-indigo-500\/15 {
+  background-color: var(--enh-accent-soft) !important;
+  color: var(--enh-accent) !important;
+}
+[data-theme="enhanced-light"] .text-indigo-100,
+[data-theme="enhanced-light"] .text-indigo-200,
+[data-theme="enhanced-light"] .text-indigo-200\/80,
+[data-theme="enhanced-dark"] .text-indigo-100,
+[data-theme="enhanced-dark"] .text-indigo-200,
+[data-theme="enhanced-dark"] .text-indigo-200\/80 {
+  color: var(--enh-accent) !important;
+}
+[data-theme="enhanced-light"] .bg-indigo-400,
+[data-theme="enhanced-dark"] .bg-indigo-400 { background-color: var(--enh-accent) !important; }
+
+[data-theme="enhanced-light"] .pay-now-btn,
+[data-theme="enhanced-dark"] .pay-now-btn {
+  background: linear-gradient(135deg, #B8734F, #965D40);
+  color: #FFF9F1 !important;
+  border-color: rgba(184, 115, 79, 0.35);
+}
+[data-theme="enhanced-light"] .free-shipping-pill,
+[data-theme="enhanced-dark"] .free-shipping-pill {
+  background-color: var(--enh-accent-soft);
+  color: var(--enh-accent);
+}
+[data-theme="enhanced-light"] .view-pill,
+[data-theme="enhanced-dark"] .view-pill { color: #FFF9F1; }
+[data-theme="enhanced-light"] .bg-black\/55.backdrop-blur-sm.ring-white\/20,
+[data-theme="enhanced-dark"] .bg-black\/55.backdrop-blur-sm.ring-white\/20 {
+  color: #FFF9F1 !important;
+}
+[data-theme="enhanced-light"] .bg-black\/60 { background-color: rgba(41, 43, 42, 0.72) !important; }
+[data-theme="enhanced-light"] .bg-black\/40 { background-color: rgba(41, 43, 42, 0.48) !important; }
+[data-theme="enhanced-light"] .bg-black\/30 { background-color: rgba(41, 43, 42, 0.32) !important; }
+
+[data-theme="enhanced-light"] .lightbox-arrow,
+[data-theme="enhanced-light"] .zoom-indicator-pill,
+[data-theme="enhanced-light"] .sold-pill,
+[data-theme="enhanced-light"] .sold-overlay {
+  background-color: rgba(41, 43, 42, 0.88) !important;
+  color: #FFF9F1 !important;
+  border-color: rgba(41, 43, 42, 0.95) !important;
+}
+[data-theme="enhanced-dark"] .lightbox-arrow,
+[data-theme="enhanced-dark"] .zoom-indicator-pill,
+[data-theme="enhanced-dark"] .sold-pill,
+[data-theme="enhanced-dark"] .sold-overlay {
+  background-color: rgba(12, 14, 13, 0.78) !important;
+  color: #FFF9F1 !important;
+  border-color: var(--enh-border) !important;
+}
+
+/* Loading and skeletons */
+[data-theme="enhanced-light"] .skel {
+  background-color: var(--enh-surface) !important;
+  box-shadow: inset 0 0 0 1px var(--enh-border);
+}
+[data-theme="enhanced-light"] .skel-img,
+[data-theme="enhanced-light"] .skel-line { background-color: var(--enh-surface-alt) !important; }
+[data-theme="enhanced-dark"] .skel {
+  background-color: var(--enh-surface) !important;
+  box-shadow: inset 0 0 0 1px var(--enh-border);
+}
+[data-theme="enhanced-dark"] .skel-img,
+[data-theme="enhanced-dark"] .skel-line { background-color: var(--enh-surface-alt) !important; }
+[data-theme="enhanced-light"] .btn-loading,
+[data-theme="enhanced-dark"] .btn-loading {
+  background-color: var(--enh-accent);
+  background-image: linear-gradient(180deg, var(--enh-accent-soft), rgba(0, 0, 0, 0.12));
+}
+
+/* Every enabled public button gets the same restrained gold hover.
+   Button-like links are included; disabled actions remain visually inert. */
+#root > div:not(.admin-shell) button:not(:disabled),
+#root > div:not(.admin-shell) a[class*="px-"][class*="rounded-"]:not(.cursor-not-allowed) {
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    scale 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease,
+    background-color 180ms ease,
+    color 180ms ease,
+    border-color 180ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  #root > div:not(.admin-shell) button:not(:disabled):hover,
+  #root > div:not(.admin-shell) a[class*="px-"][class*="rounded-"]:not(.cursor-not-allowed):hover {
+    background: var(--site-hover-bg, #D8B363) !important;
+    color: var(--site-hover-fg, #11110F) !important;
+    border-color: var(--site-hover-bg, #D8B363) !important;
+    transform: translateY(-1px);
+    box-shadow: 0 0 0 1px var(--site-hover-bg, #D8B363), 0 7px 18px rgba(20, 18, 15, 0.16);
+  }
+  #root > div:not(.admin-shell) button:not(:disabled):hover svg,
+  #root > div:not(.admin-shell) a[class*="px-"][class*="rounded-"]:not(.cursor-not-allowed):hover svg {
+    color: var(--site-hover-fg, #11110F) !important;
+  }
+}
+#root > div:not(.admin-shell) button:not(:disabled):active {
+  transform: translateY(0);
+  scale: 0.985;
+}
+
+
+/* Enhanced Light uses a dark accent header; keep its nav text readable. */
+[data-theme="enhanced-light"] .site-header-accent-gradient a:not(.no-theme-color) {
+  color: #F5F0E6 !important;
+}
+
+/* ISOLABELLART — refined preset identities and touch motion
+   Enhanced Light / Enhanced Dark restano intenzionalmente invariati.
+*/
+
+/* ------------------------------------------------------------
+   DARK INK — indaco e blu
+   Gradiente verticale traslucido, senza filetto inferiore.
+   ------------------------------------------------------------ */
+
+[data-theme="dark"] {
+  --site-accent: #8DA8E8;
+  --site-hover-bg: #B9C8F3;
+  --site-hover-fg: #171D42;
+}
+
+[data-theme="dark"] .site-header-accent-gradient {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, #536FAE 44%, transparent) 0%,
+    color-mix(in srgb, #536FAE 28%, transparent) 48%,
+    color-mix(in srgb, #536FAE 12%, transparent) 100%
+  ) !important;
+  border: 0 !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+}
+
+
+/* ------------------------------------------------------------
+   EMBER NIGHT — granata, rubino e rosa antico
+   ------------------------------------------------------------ */
+
+[data-theme="ember"] {
+  --em-bg: #100B12;
+  --em-surface: #21131A;
+  --em-surface2: #331B25;
+  --em-text: #FFF1F3;
+  --em-muted: #D7B8C2;
+  --em-border: #4B2736;
+  --em-accent: #BD627B;
+  --em-accent-soft: rgba(189, 98, 123, 0.16);
+
+  --site-accent: #BD627B;
+  --site-hover-bg: #E9B7C4;
+  --site-hover-fg: #32111E;
+}
+
+[data-theme="ember"] .site-header-accent-gradient {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, #9A3857 44%, transparent) 0%,
+    color-mix(in srgb, #9A3857 28%, transparent) 48%,
+    color-mix(in srgb, #9A3857 12%, transparent) 100%
+  ) !important;
+  border: 0 !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-theme="ember"] .pay-now-btn {
+  background: linear-gradient(135deg, #A84762, #77263F) !important;
+  color: #FFF1F3 !important;
+  border-color: rgba(211, 121, 148, 0.34) !important;
+}
+
+
+/* ------------------------------------------------------------
+   LIGHT ATELIER — mare, verde acqua e superfici pastello
+   ------------------------------------------------------------ */
+
+[data-theme="light"] {
+  --lt-bg: #EDF7F4;
+  --lt-surface: #FCFEFD;
+  --lt-surface2: #DCEFEB;
+  --lt-text: #193B3D;
+  --lt-muted: #547477;
+  --lt-border: #C8E0DA;
+  --lt-ring: #B6D8D0;
+  --lt-accent: #347C80;
+  --lt-accent-hover: #28676B;
+
+  --site-accent: #347C80;
+  --site-hover-bg: #E9DAB6;
+  --site-hover-fg: #234548;
+}
+
+[data-theme="light"] .site-header-accent-gradient {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, #4C999B 44%, transparent) 0%,
+    color-mix(in srgb, #4C999B 28%, transparent) 48%,
+    color-mix(in srgb, #4C999B 12%, transparent) 100%
+  ) !important;
+  border: 0 !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-theme="light"] .pay-now-btn {
+  background: linear-gradient(135deg, #3E8E8E, #28696F) !important;
+  color: #FFFFFF !important;
+  border-color: rgba(52, 124, 128, 0.35) !important;
+}
+
+
+/* ------------------------------------------------------------
+   CONTRASTO DELLE INTESTAZIONI
+   Il testo resta chiaro sulle tre nuove palette.
+   ------------------------------------------------------------ */
+
+[data-theme="dark"] .site-header-accent-gradient,
+[data-theme="ember"] .site-header-accent-gradient,
+[data-theme="light"] .site-header-accent-gradient {
+  color: #F5F0E6 !important;
+}
+
+[data-theme="dark"] .site-header-accent-gradient a,
+[data-theme="dark"] .site-header-accent-gradient button,
+[data-theme="ember"] .site-header-accent-gradient a,
+[data-theme="ember"] .site-header-accent-gradient button,
+[data-theme="light"] .site-header-accent-gradient a,
+[data-theme="light"] .site-header-accent-gradient button {
+  color: #F5F0E6 !important;
+}
+
+[data-theme="light"] .site-header-accent-gradient .site-nav-control,
+[data-theme="light"] .site-header-accent-gradient .site-nav-avatar,
+[data-theme="light"] .site-header-accent-gradient .site-nav-menu-action {
+  background-color: rgba(13, 50, 57, 0.48) !important;
+  border-color: rgba(213, 243, 233, 0.34) !important;
+  color: #F5F0E6 !important;
+}
+
+
+/* ------------------------------------------------------------
+   TOUCH — feedback tattile discreto
+   View non deve apparire sui dispositivi touch.
+   ------------------------------------------------------------ */
+
+@media (hover: none) and (pointer: coarse) {
+  .product-card-view-affordance {
+    display: none !important;
+  }
+
+  #root > div:not(.admin-shell) button:not(:disabled),
+  #root > div:not(.admin-shell) a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  #root > div:not(.admin-shell) button:not(:disabled):active,
+  #root > div:not(.admin-shell) a:active:not(.cursor-not-allowed) {
+    transform: scale(0.975);
+    filter: brightness(1.035);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.13);
+  }
+}
+
+
+/* ------------------------------------------------------------
+   ACCESSIBILITÀ — le preferenze reduced-motion prevalgono.
+   ------------------------------------------------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+  .product-card-view-affordance,
+  .site-nav-control,
+  .site-nav-avatar,
+  .site-nav-menu-action,
+  .product-add-to-cart {
+    transition: none !important;
+  }
+}
+
+/* === NOSTR CONNECT LOGIN — THEME-AWARE PRESENTATION === */
+
+
+.nostr-connect-login {
+  --nc-panel: var(--ct-surface, #0f172a);
+  --nc-border: var(--ct-border, rgba(255,255,255,0.08));
+  --nc-control: var(--ct-surfaceAlt, #111827);
+  --nc-text: var(--ct-text, #e5e7eb);
+  --nc-muted: var(--ct-muted, #94a3b8);
+  --nc-accent: var(--ct-accent, #6366f1);
+  --nc-accent-hover: var(--ct-accent, #6366f1);
+  --nc-accent-text: #ffffff;
+  min-width: 0;
+  color: var(--nc-text);
+}
+
+/* Dark Ink */
+[data-theme='dark'] .nostr-connect-login {
+  --nc-panel: #121b2d;
+  --nc-border: rgba(141,168,232,0.25);
+  --nc-control: #1c2a42;
+  --nc-text: #f2f5fd;
+  --nc-muted: #b9c5df;
+  --nc-accent: var(--site-accent, #8da8e8);
+  --nc-accent-hover: var(--site-hover-bg, #b9c8f3);
+  --nc-accent-text: var(--site-hover-fg, #171d42);
+}
+
+/* Ember Night */
+[data-theme='ember'] .nostr-connect-login {
+  --nc-panel: var(--em-surface);
+  --nc-border: var(--em-border);
+  --nc-control: var(--em-surface2);
+  --nc-text: var(--em-text);
+  --nc-muted: var(--em-muted);
+  --nc-accent: var(--em-accent);
+  --nc-accent-hover: var(--site-hover-bg, var(--em-accent));
+  --nc-accent-text: var(--site-hover-fg, #211018);
+}
+
+/* Light Atelier */
+[data-theme='light'] .nostr-connect-login {
+  --nc-panel: var(--lt-surface);
+  --nc-border: var(--lt-border);
+  --nc-control: var(--lt-surface2);
+  --nc-text: var(--lt-text);
+  --nc-muted: var(--lt-muted);
+  --nc-accent: var(--lt-accent);
+  --nc-accent-hover: var(--lt-accent-hover);
+  --nc-accent-text: #ffffff;
+}
+
+/* Custom */
+[data-theme='custom'] .nostr-connect-login {
+  --nc-panel: var(--ct-surface);
+  --nc-border: var(--ct-border);
+  --nc-control: var(--ct-surfaceAlt);
+  --nc-text: var(--ct-text);
+  --nc-muted: var(--ct-muted);
+  --nc-accent: var(--ct-accent);
+  --nc-accent-hover: color-mix(in srgb, var(--ct-accent) 82%, white);
+  --nc-accent-text: #ffffff;
+}
+
+/* Enhanced Light and Enhanced Dark */
+[data-theme='enhanced-light'] .nostr-connect-login,
+[data-theme='enhanced-dark'] .nostr-connect-login {
+  --nc-panel: var(--enh-surface);
+  --nc-border: var(--enh-border);
+  --nc-control: var(--enh-surface-alt);
+  --nc-text: var(--enh-text);
+  --nc-muted: var(--enh-muted);
+  --nc-accent: var(--enh-accent);
+  --nc-accent-hover: var(--site-hover-bg, var(--enh-gold));
+  --nc-accent-text: #FFFFFF;
+}
+
+.nostr-connect-qr-panel {
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
+  padding: clamp(0.85rem, 3vw, 1.15rem);
+  border: 1px solid var(--nc-border) !important;
+  border-radius: 1.25rem;
+  background: var(--nc-panel) !important;
+  color: var(--nc-text) !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.09);
+}
+
+.nostr-connect-qr-frame {
+  box-sizing: border-box;
+  width: min(100%, 264px);
+  padding: 10px;
+  border: 1px solid rgba(25, 30, 35, 0.10);
+  border-radius: 1.05rem;
+  background: #ffffff !important;
+  box-shadow: 0 8px 22px rgba(18, 24, 30, 0.12);
+}
+
+.nostr-connect-qr-frame svg {
+  display: block;
+  width: 100% !important;
+  max-width: 240px !important;
+  height: auto !important;
+  background: #ffffff;
+}
+
+.nostr-connect-actions {
+  display: flex;
+  width: min(100%, 264px);
+  gap: 0.65rem;
+}
+
+.nostr-connect-action {
+  display: inline-flex;
+  box-sizing: border-box;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--nc-border);
+  border-radius: 0.85rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none !important;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+}
+
+.nostr-connect-action-primary {
+  color: var(--nc-accent-text) !important;
+  background: var(--nc-accent) !important;
+  border-color: transparent !important;
+}
+
+.nostr-connect-action-primary:hover {
+  color: var(--nc-accent-text) !important;
+  background: var(--nc-accent-hover) !important;
+}
+
+.nostr-connect-action-secondary {
+  color: var(--nc-text) !important;
+  background: var(--nc-control) !important;
+  border-color: var(--nc-border) !important;
+}
+
+.nostr-connect-action-secondary:hover {
+  color: var(--nc-text) !important;
+  background: var(--nc-panel) !important;
+  border-color: var(--nc-accent) !important;
+}
+
+.nostr-connect-action:active,
+.nostr-connect-back:active {
+  transform: translateY(1px) scale(0.99);
+}
+
+.nostr-connect-field {
+  display: block;
+  color: var(--nc-muted) !important;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.nostr-connect-input {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-height: 3.1rem;
+  margin-top: 0.55rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--nc-border) !important;
+  border-radius: 0.9rem;
+  color: var(--nc-text) !important;
+  background: var(--nc-control) !important;
+  font-size: 0.95rem;
+  line-height: 1.35;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.nostr-connect-input::placeholder {
+  color: var(--nc-muted) !important;
+  opacity: 0.8;
+}
+
+.nostr-connect-input:focus {
+  border-color: var(--nc-accent) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--nc-accent) 18%, transparent);
+  outline: none;
+}
+
+.nostr-connect-status {
+  display: flex;
+  min-height: 1.5rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  color: var(--nc-muted) !important;
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.nostr-connect-status::before {
+  width: 0.45rem;
+  height: 0.45rem;
+  flex: 0 0 0.45rem;
+  border-radius: 50%;
+  background: var(--nc-muted);
+  content: "";
+}
+
+.nostr-connect-status[data-state='connecting']::before,
+.nostr-connect-status[data-state='copied']::before {
+  background: var(--nc-accent);
+}
+
+.nostr-connect-status[data-state='connected'] {
+  color: #26916e !important;
+}
+
+.nostr-connect-status[data-state='connected']::before {
+  background: #26916e;
+}
+
+.nostr-connect-status[data-state='failed'] {
+  color: #dc6470 !important;
+}
+
+.nostr-connect-status[data-state='failed']::before {
+  background: #dc6470;
+}
+
+.nostr-connect-status[data-state='copied'] {
+  color: var(--nc-accent) !important;
+}
+
+.nostr-connect-error {
+  color: #e07880 !important;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  text-align: center;
+}
+
+[data-theme='light'] .nostr-connect-error {
+  color: #a83f4b !important;
+}
+
+.nostr-connect-back-wrap {
+  display: flex;
+  width: 100%;
+}
+
+.nostr-connect-back {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--nc-border) !important;
+  border-radius: 0.95rem;
+  color: var(--nc-muted) !important;
+  background: transparent !important;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease, transform 120ms ease;
+}
+
+.nostr-connect-back:hover {
+  color: var(--nc-text) !important;
+  border-color: var(--nc-accent) !important;
+  background: var(--nc-control) !important;
+}
+
+.nostr-connect-action:focus-visible,
+.nostr-connect-input:focus-visible,
+.nostr-connect-back:focus-visible {
+  outline: 2px solid var(--nc-accent);
+  outline-offset: 3px;
+}
+
+@media (max-width: 420px) {
+  .nostr-connect-qr-panel {
+    gap: 0.75rem;
+    padding: 0.85rem;
+  }
+
+  .nostr-connect-qr-frame {
+    width: min(100%, 248px);
+    padding: 8px;
+  }
+
+  .nostr-connect-qr-frame svg {
+    max-width: 224px !important;
+  }
+
+  .nostr-connect-actions {
+    width: min(100%, 248px);
+    gap: 0.5rem;
+  }
+
+  .nostr-connect-action {
+    min-height: 42px;
+    padding-inline: 0.6rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nostr-connect-action,
+  .nostr-connect-back,
+  .nostr-connect-input {
+    transition: none !important;
+  }
+}
+
+/* === NOSTR CONNECT LOGIN — CONTRAST HOTFIX === */
+/*
+ * Le regole globali dei temi trasformano le utility Tailwind
+ * .bg-slate-800 e .bg-slate-900 con selettori più specifici.
+ * Queste regole, limitate al login Nostr, ripristinano i colori
+ * previsti dai token --nc-* per tutti i temi attivi.
+ */
+
+[data-theme] .nostr-connect-login .nostr-connect-qr-panel {
+  background: var(--nc-panel) !important;
+  border-color: var(--nc-border) !important;
+  color: var(--nc-text) !important;
+}
+
+[data-theme] .nostr-connect-login .nostr-connect-action-primary,
+[data-theme] .nostr-connect-login .nostr-connect-action-primary:focus-visible {
+  background-color: var(--nc-accent) !important;
+  background-image: none !important;
+  color: var(--nc-accent-text) !important;
+  border-color: transparent !important;
+  opacity: 1 !important;
+}
+
+[data-theme] .nostr-connect-login .nostr-connect-action-primary:hover:not(:disabled) {
+  background-color: var(--nc-accent-hover) !important;
+  background-image: none !important;
+  color: var(--nc-accent-text) !important;
+  border-color: transparent !important;
+  opacity: 1 !important;
+}
+
+[data-theme] .nostr-connect-login .nostr-connect-action-secondary,
+[data-theme] .nostr-connect-login .nostr-connect-action-secondary:focus-visible {
+  background-color: var(--nc-control) !important;
+  background-image: none !important;
+  color: var(--nc-text) !important;
+  border-color: var(--nc-border) !important;
+  opacity: 1 !important;
+}
+
+[data-theme] .nostr-connect-login .nostr-connect-action-secondary:hover:not(:disabled) {
+  background-color: var(--nc-panel) !important;
+  background-image: none !important;
+  color: var(--nc-text) !important;
+  border-color: var(--nc-accent) !important;
+  opacity: 1 !important;
+}
+
+[data-theme] .nostr-connect-login a.nostr-connect-action-secondary {
+  color: var(--nc-text) !important;
+}
+
+[data-theme] .nostr-connect-login .nostr-connect-back,
+[data-theme] .nostr-connect-login .nostr-connect-back:focus-visible {
+  background-color: var(--nc-control) !important;
+  background-image: none !important;
+  color: var(--nc-text) !important;
+  border-color: var(--nc-border) !important;
+  opacity: 1 !important;
+}
+
+[data-theme] .nostr-connect-login .nostr-connect-back:hover:not(:disabled) {
+  background-color: var(--nc-control) !important;
+  background-image: none !important;
+  color: var(--nc-text) !important;
+  border-color: var(--nc-accent) !important;
+  opacity: 1 !important;
+}
+
+/* Enhanced themes use a gold hover surface: keep its foreground dark
+   on touch browsers as well as desktop, without changing other themes. */
+[data-theme="enhanced-light"] .nostr-connect-login .nostr-connect-action-primary:hover:not(:disabled),
+[data-theme="enhanced-dark"] .nostr-connect-login .nostr-connect-action-primary:hover:not(:disabled) {
+  color: var(--site-hover-fg) !important;
+}
+
+[data-theme] .nostr-connect-login .nostr-connect-field {
+  color: var(--nc-muted) !important;
+  opacity: 1 !important;
+}
+
+[data-theme] .nostr-connect-login .nostr-connect-input,
+[data-theme] .nostr-connect-login .nostr-connect-input:focus {
+  background-color: var(--nc-control) !important;
+  background-image: none !important;
+  color: var(--nc-text) !important;
+  border-color: var(--nc-border) !important;
+  opacity: 1 !important;
+  caret-color: var(--nc-accent) !important;
+}
+
+[data-theme] .nostr-connect-login .nostr-connect-input::placeholder {
+  color: var(--nc-muted) !important;
+  opacity: 1 !important;
+}
+
+[data-theme] .nostr-connect-login .nostr-connect-status {
+  color: var(--nc-muted) !important;
+  opacity: 1 !important;
+}
+
+[data-theme] .nostr-connect-login .nostr-connect-error {
+  opacity: 1 !important;
+}
+
+[data-theme] .nostr-connect-login .nostr-connect-action:disabled,
+[data-theme] .nostr-connect-login .nostr-connect-back:disabled {
+  opacity: 0.65 !important;
+  cursor: not-allowed !important;
+}
+
+
+/* === ENHANCED HEADER NAV — COPPER CONTROLS === */
+
+[data-theme="enhanced-light"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control,
+[data-theme="enhanced-dark"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control {
+  background-color: #B8734F !important;
+  background-image: none !important;
+  color: #20140F !important;
+  border-color: rgba(32,20,15,0.22) !important;
+  box-shadow: inset 0 1px 0 rgba(255,249,241,0.12);
+}
+
+[data-theme="enhanced-light"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control svg,
+[data-theme="enhanced-dark"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control svg {
+  color: #20140F !important;
+  stroke: currentColor;
+}
+
+[data-theme="enhanced-light"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control:hover,
+[data-theme="enhanced-light"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control:focus-visible,
+[data-theme="enhanced-dark"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control:hover,
+[data-theme="enhanced-dark"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control:focus-visible {
+  background-color: #C4815E !important;
+  background-image: none !important;
+  color: #20140F !important;
+  border-color: #D8B363 !important;
+  outline-color: #D8B363;
+}
+
+/* === COPPER CONTROLS CUSTOM + WHITE TEXT FIX === */
+
+[data-theme="custom"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control,
+[data-theme="enhanced-light"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control,
+[data-theme="enhanced-dark"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control {
+  background-color: #B8734F !important;
+  background-image: none !important;
+  color: #FFFFFF !important;
+  border-color: rgba(255,255,255,0.30) !important;
+  box-shadow: inset 0 1px 0 rgba(255,249,241,0.16);
+}
+
+[data-theme="custom"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control svg,
+[data-theme="enhanced-light"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control svg,
+[data-theme="enhanced-dark"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control svg {
+  color: #FFFFFF !important;
+  stroke: currentColor;
+}
+
+[data-theme="custom"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control:hover,
+[data-theme="custom"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control:focus-visible,
+[data-theme="enhanced-light"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control:hover,
+[data-theme="enhanced-light"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control:focus-visible,
+[data-theme="enhanced-dark"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control:hover,
+[data-theme="enhanced-dark"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-copper-control:focus-visible {
+  background-color: #C4815E !important;
+  background-image: none !important;
+  color: #FFFFFF !important;
+  border-color: #D8B363 !important;
+  outline-color: #D8B363;
+}
+
+/* Cart toast: fixed charcoal and ivory across all themes */
+:root .cart-toast-panel {
+  background-color: #292B2A !important;
+  color: #F5F0E6 !important;
+}
+
+:root .cart-toast-panel .cart-toast-product-title {
+  color: #F5F0E6 !important;
+}
+
+
+/* Enhanced Light/Dark: copper base for the three primary navigation controls. */
+[data-theme="enhanced-light"] .site-nav-copper-control:not(:hover),
+[data-theme="enhanced-dark"] .site-nav-copper-control:not(:hover) {
+  background-color: #B8734F !important;
+  color: #11110F !important;
+}
+[data-theme="enhanced-light"] .site-nav-copper-control:not(:hover) svg,
+[data-theme="enhanced-dark"] .site-nav-copper-control:not(:hover) svg {
+  color: #11110F !important;
+}
+
+/* HOME ICON HOVER — MATCH GALLERY AND CART
+   Enhanced Light/Dark: stesso hover oro degli altri controlli.
+*/
+[data-theme="enhanced-light"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-home-control:hover,
+[data-theme="enhanced-light"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-home-control:focus-visible,
+[data-theme="enhanced-dark"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-home-control:hover,
+[data-theme="enhanced-dark"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-home-control:focus-visible {
+  background: var(--site-hover-bg, #D8B363) !important;
+  background-image: none !important;
+  color: var(--site-hover-fg, #11110F) !important;
+  border-color: var(--site-hover-bg, #D8B363) !important;
+  box-shadow: 0 0 0 1px var(--site-hover-bg, #D8B363),
+              0 7px 18px rgba(20, 18, 15, 0.16) !important;
+}
+
+[data-theme="enhanced-light"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-home-control:hover svg,
+[data-theme="enhanced-light"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-home-control:focus-visible svg,
+[data-theme="enhanced-dark"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-home-control:hover svg,
+[data-theme="enhanced-dark"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-home-control:focus-visible svg {
+  color: var(--site-hover-fg, #11110F) !important;
+  stroke: currentColor;
+}
+
+/* HOME ICON HOVER — CUSTOM THEME
+   Allinea il pulsante Home all'hover oro degli altri temi.
+   Sovrascrive esclusivamente il vecchio override del tema Custom.
+*/
+[data-theme="custom"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-home-control:hover,
+[data-theme="custom"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-home-control:focus-visible {
+  background: var(--site-hover-bg, #D8B363) !important;
+  background-image: none !important;
+  color: var(--site-hover-fg, #11110F) !important;
+  border-color: var(--site-hover-bg, #D8B363) !important;
+  box-shadow: 0 0 0 1px var(--site-hover-bg, #D8B363),
+              0 7px 18px rgba(20, 18, 15, 0.16) !important;
+}
+
+[data-theme="custom"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-home-control:hover svg,
+[data-theme="custom"] #root > div:not(.admin-shell) .site-header-accent-gradient .site-nav-home-control:focus-visible svg {
+  color: var(--site-hover-fg, #11110F) !important;
+  stroke: currentColor;
+}

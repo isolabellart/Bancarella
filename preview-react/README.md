@@ -1,13 +1,5 @@
-# IsolabellArt React storefront preview
+# Bancarella · Dark Atelier preview
 
-This is a separate, non-transactional React/Vite prototype for visual review.
+Static GitHub Pages demo at /Bancarella/ based on 3c7f699. Only synthetic Studio fixtures are bundled. Hash routing keeps navigation under the project path. The preview adapter rejects writes. No backend, credentials, admin access or payment service is required.
 
-- Built independently from the production client bundle.
-- Uses Framer Motion for section reveals, page transitions, scroll progress and subtle artwork movement.
-- Uses demonstration catalogue data and remote demonstration photographs; these are not IsolabellArt catalogue records or original-work photographs.
-- Cart and contact interactions are local only. No API, SQLite, Nostr, checkout, invoice, payment or customer data is connected.
-- The preview is deployed to GitHub Pages at the repository project URL.
-
-The original static prototype is preserved in `preview-static-backup/index.html`.
-
-Before any production integration, replace demonstration images, titles, statuses and sample prices with verified catalogue content, then review all behavior against the live React application.
+Build with Node.js 24 using `npm ci --ignore-scripts` followed by `npm run build`.
