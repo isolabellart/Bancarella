@@ -673,8 +673,7 @@ export async function sendDM({ toPubkeyHex, message, relays }) {
   if (!relayList.length) relayList.push("wss://relay.damus.io", "wss://nos.lol");
   console.info("[nostr] sendDM: start", {
     to,
-    relays: relayList,
-    messagePreview: String(message || "").slice(0, 120)
+    relays: relayList
   });
 
   // Idempotency: if we very recently sent the same *semantic* message
@@ -690,7 +689,7 @@ export async function sendDM({ toPubkeyHex, message, relays }) {
   let content;
   try {
     content = await encrypt(keys.seckeyBytes, to, String(message || ""));
-    console.info("[nostr] sendDM: nip04 encrypt ok", { contentPreview: String(content).slice(0, 40) });
+    console.info("[nostr] sendDM: nip04 encrypt ok");
   } catch (err) {
     console.error("[nostr] sendDM: nip04 encrypt failed", { error: err?.message || err });
     throw err;
@@ -711,7 +710,7 @@ export async function sendDM({ toPubkeyHex, message, relays }) {
     tags: event.tags
   });
   if (!valid) throw new Error("DM event verification failed");
-  logEventDebug("dm", event);
+  // Never log a private DM payload, even when encrypted.
 
   // Try relays sequentially (pool keeps connections alive)
   const { results, lastError } = await publishWithPool(relayList, event, { stopOnFirstOk: true, label: "dm" });
