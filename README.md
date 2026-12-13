@@ -93,6 +93,36 @@ The administration area is available at /admin.
 - Order management, courier and tracking information.
 - Optional email and ntfy notifications.
 
+#### Visual storefront editor
+
+Sign in at `/admin` with your administrator PIN and open **Storefront**
+(**La vetrina** in Italian). The workspace combines editing controls with
+a live visual preview of the shop.
+
+- Select a page or section, including the homepage, catalogue, About,
+  Commissions, shipping and footer.
+- Edit the shop identity, logos, typography, colours, navigation, editorial
+  text and featured products. Manage the available storefront languages in
+  Preferences and select the language to edit where applicable.
+- Switch between desktop and mobile layouts, light and dark appearance,
+  or expand the preview.
+- Changes to supported visual fields appear in the preview before saving.
+  Select **Save** to publish changes or **Cancel** to discard unsaved edits.
+
+The editorial preview is part of the authenticated administration area,
+including normal production builds. Do not enable the global demo flags
+`VITE_PREVIEW_MODE` or `PREVIEW_MODE` on a live shop just to use this editor.
+The embedded preview is intended for visual checks, not real checkout,
+Lightning tips, Nostr login or sending commission requests. External
+embeds and some Nostr content are intentionally limited.
+
+Serve the admin and storefront on the same origin. If you add reverse-proxy
+security headers, ensure they allow the authenticated same-origin editorial
+iframe (`/?atelierPreview=1`); do not disable framing protections globally.
+If the editor does not load, check the admin session, browser console and
+proxy headers (in particular CSP and X-Frame-Options). Build the client
+with `VITE_PREVIEW_MODE=false` for production.
+
 ### Technology
 
 React, Vite, Tailwind CSS, Node.js, Express,
@@ -206,6 +236,55 @@ or systemd.
 
 Open /admin and complete the store configuration
 before accepting orders.
+
+### Commission and contact email (SMTP)
+
+The public Commissions page includes a form that sends requests to a
+merchant-controlled mailbox. Configure SMTP in the server's private
+`.env` file (see [server/.env.example](server/.env.example)).
+For example, with a provider using authenticated SMTP submission and STARTTLS:
+
+```dotenv
+SMTP_ENABLED=true
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=shop@example.com
+SMTP_PASS=
+SMTP_FROM_NAME=My Shop
+SMTP_FROM_ADDRESS=shop@example.com
+SMTP_ENVELOPE_FROM=shop@example.com
+SMTP_COMMISSIONS_TO=commissions@example.com
+```
+
+Replace all example values with your provider's settings and supply your
+SMTP password or app-specific password privately. For implicit TLS
+(commonly port 465), use the provider's required port and
+`SMTP_SECURE=true`. Keep TLS certificate verification enabled.
+
+**`SMTP_COMMISSIONS_TO` is required for commission delivery.** It is a
+single destination address, separate from the sender and order-status
+email configuration. Leaving it empty disables delivery, even when SMTP
+is otherwise enabled. The contact form may still be visible.
+
+Bancarella uses the configured shop sender and recipient; the visitor's
+email is used as Reply-To. The message includes the visitor's name,
+email address and message on separate lines. Press Reply in your email
+client to respond directly to the visitor.
+
+After editing `.env`, restart only the shop process to load the new
+configuration. Send one test request from the public Commissions page
+using your own test details and verify delivery and Reply-To. The editorial
+preview and global demo do not send real requests. SMTP acceptance alone
+does not guarantee inbox delivery.
+
+If the form reports "Unable to send your message. Please try again later",
+check that SMTP is enabled and the host, TLS mode, credentials,
+sender, envelope sender and commission recipient are correct. Check your
+provider's logs and spam folder without exposing credentials or customer
+messages. The form also validates required fields and limits attempts to
+three per IP and thirty globally per 15-minute window per server process.
+Avoid repeated test submissions. Keep `.env` private and never commit it.
 
 ### Security and backups
 
@@ -337,6 +416,38 @@ L'area amministrativa è disponibile in /admin.
 - Gestione degli ordini, corriere e tracciamento.
 - Notifiche facoltative via email e ntfy.
 
+#### Editor visuale della vetrina
+
+Accedi a `/admin` con il PIN amministrativo e apri **La vetrina**
+(**Storefront** in inglese). L'area di lavoro affianca i controlli di modifica
+a un'anteprima visuale in tempo reale del negozio.
+
+- Seleziona una pagina o sezione, tra cui homepage, catalogo, About,
+  Commissioni, spedizioni e piè di pagina.
+- Modifica identità del negozio, loghi, tipografia, colori, navigazione,
+  testi editoriali e prodotti in evidenza. Gestisci le lingue disponibili
+  nelle Preferenze e seleziona la lingua da modificare dove previsto.
+- Passa tra layout desktop e smartphone, aspetto chiaro e scuro,
+  oppure espandi l'anteprima.
+- Le modifiche ai campi visuali supportati appaiono nell'anteprima prima
+  del salvataggio. Seleziona **Salva** per pubblicarle o **Annulla** per
+  scartare quelle non salvate.
+
+L'anteprima editoriale fa parte dell'amministrazione autenticata, anche
+nelle normali build di produzione. Non attivare i flag globali della demo
+`VITE_PREVIEW_MODE` o `PREVIEW_MODE` sul negozio reale per usare l'editor.
+L'anteprima incorporata serve al controllo grafico, non a checkout reali,
+mance Lightning, login Nostr o invio di richieste di commissione.
+Gli embed esterni e alcuni contenuti Nostr sono intenzionalmente limitati.
+
+Servi amministrazione e vetrina dalla stessa origine. Se aggiungi
+intestazioni di sicurezza al reverse proxy, assicurati che consentano
+l'iframe editoriale autenticato della stessa origine
+(`/?atelierPreview=1`), senza disabilitare globalmente le protezioni
+contro l'incorporamento. Se l'editor non si carica, controlla sessione
+Admin, console del browser e intestazioni del proxy (in particolare CSP
+e X-Frame-Options). Compila il client con `VITE_PREVIEW_MODE=false` in produzione.
+
 ### Tecnologie
 
 React, Vite, Tailwind CSS, Node.js, Express,
@@ -457,6 +568,58 @@ o systemd.
 
 Aprire /admin e completare la configurazione
 prima di accettare ordini.
+
+### Email per commissioni e contatti (SMTP)
+
+La pagina pubblica Commissioni include un modulo che invia le richieste
+a una casella controllata dal commerciante. Configura SMTP nel file
+privato `.env` del server (vedi [server/.env.example](server/.env.example)).
+Ad esempio, per un provider con invio SMTP autenticato e STARTTLS:
+
+```dotenv
+SMTP_ENABLED=true
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=shop@example.com
+SMTP_PASS=
+SMTP_FROM_NAME=Il mio negozio
+SMTP_FROM_ADDRESS=shop@example.com
+SMTP_ENVELOPE_FROM=shop@example.com
+SMTP_COMMISSIONS_TO=commissions@example.com
+```
+
+Sostituisci tutti i valori di esempio con quelli del tuo provider e
+inserisci privatamente la password SMTP o la password specifica
+dell'applicazione. Per TLS implicito (di norma sulla porta 465), usa la
+porta richiesta dal provider e `SMTP_SECURE=true`. Mantieni attiva la
+verifica dei certificati TLS.
+
+**`SMTP_COMMISSIONS_TO` è obbligatorio per recapitare le commissioni.**
+Indica un singolo indirizzo destinatario, distinto nella configurazione
+dal mittente e dalle email sullo stato degli ordini. Se lasciato vuoto,
+l'invio non è disponibile anche quando SMTP è attivo. Il modulo di
+contatto può rimanere visibile.
+
+Bancarella usa il mittente e il destinatario configurati dal negozio;
+l'indirizzo del visitatore è impostato come Reply-To. Il messaggio
+contiene nome, indirizzo email e testo su righe separate. Premi Rispondi
+nel programma di posta per rispondere direttamente al visitatore.
+
+Dopo aver modificato `.env`, riavvia soltanto il processo del negozio
+per caricare la configurazione. Invia una richiesta di prova dalla pagina
+pubblica Commissioni usando i tuoi dati di test e verifica ricezione e
+Reply-To. L'anteprima editoriale e la demo globale non inviano richieste
+reali. L'accettazione SMTP non garantisce da sola la consegna nella casella.
+
+Se compare "Impossibile inviare il messaggio. Riprova più tardi",
+verifica l'attivazione SMTP, l'host, la modalità TLS, le credenziali,
+il mittente, il mittente di busta e il destinatario delle commissioni.
+Controlla i log del provider e la cartella spam senza esporre credenziali
+o messaggi dei clienti. Il modulo verifica inoltre i campi obbligatori e
+limita i tentativi a tre per IP e trenta globali ogni 15 minuti per processo
+server. Evita invii di prova ripetuti. Mantieni `.env` privato e non
+inserirlo mai nel repository.
 
 ### Sicurezza e backup
 
