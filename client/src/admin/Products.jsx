@@ -5,6 +5,7 @@ import { compressImageFile } from "../utils/image.js";
 import AsyncButton from "../components/AsyncButton.jsx";
 import { useAdminI18n } from "./i18n.jsx";
 import { languages } from "../store/atelier.js";
+import ArtworkDraftPreview from "./components/ArtworkDraftPreview.jsx";
 import {
   buildPresetZonesFromSettings,
   makeInitialZoneOverrideState,
@@ -64,6 +65,7 @@ export default function Products({ create = false }) {
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [secondaryLanguage, setSecondaryLanguage] = useState(null);
+  const [previewSettings, setPreviewSettings] = useState(null);
   const requestId = useRef(0);
   const [teaserEditing, setTeaserEditing] = useState(null);
   const [shippingPresetZones, setShippingPresetZones] = useState([]);
@@ -143,6 +145,7 @@ export default function Products({ create = false }) {
       .then((r) => {
         const data = r.data || {};
         setSecondaryLanguage(data.atelier?.secondary ?? "it");
+        setPreviewSettings(data);
         const zones = buildPresetZonesFromSettings(data, t);
         setShippingPresetZones(zones);
       })
@@ -629,6 +632,7 @@ export default function Products({ create = false }) {
           initial={editing}
           shippingZones={shippingPresetZones}
           secondaryLanguage={secondaryLanguage}
+          previewSettings={previewSettings}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -649,7 +653,7 @@ export default function Products({ create = false }) {
   );
 }
 
-function Editor({ initial, shippingZones = [], secondaryLanguage, onClose, onSaved }) {
+function Editor({ initial, shippingZones = [], secondaryLanguage, previewSettings, onClose, onSaved }) {
   const maxPhotos = 5;
   const { t } = useAdminI18n();
 
@@ -696,6 +700,8 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, onClose, onSav
   const [formErrors, setFormErrors] = useState({});
   const [formMessage, setFormMessage] = useState("");
   const [formError, setFormError] = useState("");
+  const [previewOnMobile, setPreviewOnMobile] = useState(false);
+  const bilingual = !!secondaryLanguage && secondaryLanguage !== "en";
 
   const isNew = !initial.id;
   useEffect(() => {
@@ -889,7 +895,7 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, onClose, onSav
       {/* container */}
       <div className="relative z-10 flex min-h-full items-start justify-center p-4 sm:p-6">
         {/* card */}
-        <div className="relative w-full max-w-3xl mx-auto rounded-3xl bg-slate-900 ring-1 ring-white/10 p-6 max-h-[90vh] overflow-y-auto">
+        <div className="relative w-full max-w-[1500px] mx-auto rounded-3xl bg-slate-900 ring-1 ring-white/10 p-6 max-h-[90vh] overflow-y-auto">
           <button
             type="button"
             className="absolute top-4 right-4 p-2 rounded-full text-white/70 hover:text-white hover:bg-white/10 focus:outline-hidden focus:ring-2 focus:ring-indigo-400"
@@ -915,7 +921,10 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, onClose, onSav
             </div>
           ) : null}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <button type="button" className="artwork-draft-mobile-toggle desk-secondary mb-4" aria-pressed={previewOnMobile}
+            onClick={() => setPreviewOnMobile(!previewOnMobile)}>{previewOnMobile ? t("Torna ai campi", "Back to editing") : t("Mostra anteprima", "Show preview")}</button>
+          <div className={"artwork-editor-workspace" + (previewOnMobile ? " showing-preview" : "")}>
+          <div className="artwork-editor-fields grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm text-white/70 mb-1">{t("Titolo", "Title")}</label>
               <input
@@ -992,11 +1001,11 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, onClose, onSav
 
             <div className="md:col-span-2">
               <label className="block text-sm text-white/70 mb-1">
-                {t("Sottotitolo — English (EN)", "Subtitle — English (EN)")}
+                {bilingual ? t("Sottotitolo — English (EN)", "Subtitle — English (EN)") : t("Sottotitolo", "Subtitle")}
               </label>
               <input
                 className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                aria-label={t("Sottotitolo inglese", "English subtitle")}
+                aria-label={bilingual ? t("Sottotitolo inglese", "English subtitle") : t("Sottotitolo", "Subtitle")}
                 value={subtitle}
                 onChange={(e) => setSubtitle(e.target.value)}
                 placeholder={t("Breve frase di anteprima", "Short preview sentence")}
@@ -1005,19 +1014,19 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, onClose, onSav
 
             <div className="md:col-span-2">
               <label className="block text-sm text-white/70 mb-1">
-                {t("Descrizione lunga — English (EN)", "Long description — English (EN)") }
+                {bilingual ? t("Descrizione lunga — English (EN)", "Long description — English (EN)") : t("Descrizione lunga", "Long description")}
               </label>
               <textarea
                 rows={5}
                 className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                aria-label={t("Descrizione inglese", "English description")}
+                aria-label={bilingual ? t("Descrizione inglese", "English description") : t("Descrizione lunga", "Long description")}
                 value={longDescription}
                 onChange={(e) => setLongDescription(e.target.value)}
                 placeholder={t("Dettagli completi del prodotto", "Full details about the product")}
               />
             </div>
 
-            {secondaryLanguage && secondaryLanguage !== "en" && (
+            {bilingual && (
               <div className="md:col-span-2">
                 <label className="block text-sm text-white/70 mb-1" htmlFor="artwork-secondary-subtitle">
                   {t("Sottotitolo", "Subtitle")} — {languages[secondaryLanguage] || secondaryLanguage.toUpperCase()} ({secondaryLanguage.toUpperCase()})
@@ -1265,6 +1274,10 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, onClose, onSav
                 <span>{t("Nascondi dal sito (non visibile al pubblico)", "Hide from site (not visible publicly)")}</span>
               </label>
             </div>
+          </div>
+          <ArtworkDraftPreview product={{ title, subtitle, longDescription, descriptionTranslations: translations,
+            subtitleTranslations, priceSats, artworkStatus, available, hidden, widthCm, heightCm, depthCm, showDimensions }}
+            image={thumbs[mainImageIndex] || ""} secondaryLanguage={secondaryLanguage} settings={previewSettings} />
           </div>
           <div className="mt-5 flex flex-wrap justify-end gap-3">
             <button
