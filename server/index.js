@@ -2065,7 +2065,7 @@ app.delete("/api/admin/orders/:id", requireAdmin, (req, res) => {
 // Products (mutations)
 app.post("/api/admin/products", requireAdmin, (req, res) => {
   const {
-    title, subtitle, description, longDescription, descriptionTranslations, priceSats, images, mainImageIndex,
+    title, subtitle, description, longDescription, descriptionTranslations, subtitleTranslations, priceSats, images, mainImageIndex,
     widthCm, heightCm, depthCm,
     shippingZoneOverrides,
     available,
@@ -2078,7 +2078,7 @@ app.post("/api/admin/products", requireAdmin, (req, res) => {
   if (!title || !priceSats || !images?.length) {
     return res.status(400).json({ error: "title, priceSats, images required" });
   }
-  if (descriptionTranslations !== undefined && !validDescriptionTranslations(descriptionTranslations)) {
+  if ([descriptionTranslations, subtitleTranslations].some(value => value !== undefined && !validDescriptionTranslations(value))) {
     return res.status(400).json({ error: "Invalid description translations" });
   }
   const created = Products.create({
@@ -2087,6 +2087,7 @@ app.post("/api/admin/products", requireAdmin, (req, res) => {
     description: description || "",
     longDescription: longDescription || "",
     descriptionTranslations,
+    subtitleTranslations,
     priceSats: Math.floor(priceSats),
     images,
     mainImageIndex: Math.max(0, (mainImageIndex|0)),
@@ -2110,11 +2111,13 @@ app.put("/api/admin/products/:id", requireAdmin, (req, res) => {
   if (req.body.subtitle !== undefined) patch.subtitle = req.body.subtitle || "";
   if (req.body.description !== undefined) patch.description = req.body.description || "";
   if (req.body.longDescription !== undefined) patch.longDescription = req.body.longDescription || "";
-  if (req.body.descriptionTranslations !== undefined) {
-    if (!validDescriptionTranslations(req.body.descriptionTranslations)) {
-      return res.status(400).json({ error: "Invalid description translations" });
+  for (const field of ["descriptionTranslations", "subtitleTranslations"]) {
+    if (req.body[field] !== undefined) {
+      if (!validDescriptionTranslations(req.body[field])) {
+        return res.status(400).json({ error: "Invalid artwork translations" });
+      }
+      patch[field] = req.body[field];
     }
-    patch.descriptionTranslations = req.body.descriptionTranslations;
   }
   if (req.body.priceSats !== undefined) patch.priceSats = Math.floor(req.body.priceSats || 0);
   if (req.body.images !== undefined) patch.images = req.body.images;
