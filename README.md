@@ -230,18 +230,29 @@ remain separate steps.
 
 ### Origins and license
 
-Bancarella originates from
+Bancarella is an independently developed derivative of
 [MaviLabArt/BoltCanvas](https://github.com/MaviLabArt/BoltCanvas).
+Credit and existing copyright notices belong to the original authors,
+IsolabellArt and all respective contributors; Git history records their changes.
 
-Credit is retained for the original project and its
-contributors.
+Bancarella adopts the **GNU General Public License, version 3 (GPL-3.0)** for
+its own software contributions and the combined covered software, subject
+to the rights of the respective copyright holders. See [LICENSE](LICENSE).
+BoltCanvas published the same license in
+[commit c06ae2d](https://github.com/MaviLabArt/BoltCanvas/commit/c06ae2d22283c181c14f6d1550ac557f235c40d8).
+Independent development does not imply a change of ownership of inherited code.
 
-No repository-level license has been identified in
-either repository as of December 12, 2026.
+Bancarella has been modified from BoltCanvas; the dated Git history identifies
+the changes. Third-party components retain their applicable licenses and notices.
+Redistribution of covered binaries must comply with the GPL, including access
+to the corresponding source. Store content uploaded by merchants (including
+artwork, photographs and customer data) is not licensed by this software license;
+no separate trademark or artwork rights are granted. Rights to existing
+repository assets must be assessed individually.
 
-The applicable rights and permissions for independent
-redistribution must be clarified. No new license is
-asserted for inherited code.
+The upstream license was verified on December 14, 2026. Coverage of inherited
+revisions and third-party contributions must be confirmed before independent
+release. See [licensing review](docs/licensing-review.md).
 
 ---
 
@@ -483,18 +494,29 @@ rimane una fase separata.
 
 ### Origini e licenza
 
-Bancarella nasce da
+Bancarella è un progetto derivato, sviluppato autonomamente a partire da
 [MaviLabArt/BoltCanvas](https://github.com/MaviLabArt/BoltCanvas).
+I crediti e le attribuzioni di copyright esistenti restano agli autori originali,
+a IsolabellArt e ai rispettivi contributori; la cronologia Git documenta le modifiche.
 
-Viene mantenuto il riconoscimento del progetto
-originale e dei suoi contributori.
+Bancarella adotta la **GNU General Public License, versione 3 (GPL-3.0)** per
+i propri contributi software e per il software combinato coperto dalla licenza,
+nel rispetto dei diritti dei rispettivi titolari. Vedi [LICENSE](LICENSE).
+BoltCanvas ha pubblicato la stessa licenza nel
+[commit c06ae2d](https://github.com/MaviLabArt/BoltCanvas/commit/c06ae2d22283c181c14f6d1550ac557f235c40d8).
+Lo sviluppo autonomo non comporta un cambio di titolarità del codice ereditato.
 
-Al 12 dicembre 2026 non è stata individuata una
-licenza a livello di repository in entrambi i progetti.
+Bancarella contiene modifiche rispetto a BoltCanvas, documentate nella cronologia
+Git con le relative date. I componenti di terzi mantengono le proprie licenze e
+attribuzioni. La distribuzione di binari coperti deve rispettare la GPL, compresa
+la disponibilità del sorgente corrispondente. I contenuti caricati dai commercianti
+(comprese opere, fotografie e dati dei clienti) non sono concessi con la licenza
+del software; non vengono concessi diritti separati su marchi o opere.
+I diritti sulle risorse già presenti nel repository vanno valutati singolarmente.
 
-I diritti e le autorizzazioni per la redistribuzione
-indipendente devono essere chiariti. Non viene
-attribuita una nuova licenza al codice ereditato.
+La licenza upstream è stata verificata il 14 dicembre 2026. La copertura delle
+revisioni ereditate e dei contributi di terzi deve essere confermata prima
+della distribuzione indipendente. Vedi [verifica delle licenze](docs/licensing-review.md).
 
 ---
 
