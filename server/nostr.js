@@ -295,7 +295,7 @@ export function relaysFrom(settings = {}) {
     ? settings.nostrRelays.map((s) => String(s || "").trim())
     : [];
 
-  const defaults = ["wss://relay.damus.io", "wss://nos.lol"];
+  const defaults = ["wss://relay.ditto.pub", "wss://relay.primal.net", "wss://nos.lol"];
   const list = uniq([...fromSettings, ...fromEnv, ...defaults]);
   return list.length ? list : defaults;
 }

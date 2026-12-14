@@ -302,7 +302,7 @@ if (!sGet.get("nostrNip05")) sSet.run("nostrNip05", "");
 if (!sGet.get("nostrAdditionalNip05Identities")) {
   sSet.run("nostrAdditionalNip05Identities", "[]");
 }
-if (!sGet.get("nostrRelays")) sSet.run("nostrRelays", JSON.stringify(["wss://relay.damus.io","wss://nos.lol"]));
+if (!sGet.get("nostrRelays")) sSet.run("nostrRelays", JSON.stringify(["wss://relay.ditto.pub","wss://relay.primal.net","wss://nos.lol"]));
 if (!sGet.get("lightningAddress")) sSet.run("lightningAddress", "");
 if (!sGet.get("nostrCommentsEnabled")) sSet.run("nostrCommentsEnabled", "true");
 if (!sGet.get("nostrBlockedPubkeys")) sSet.run("nostrBlockedPubkeys", "[]");
@@ -2040,7 +2040,7 @@ export const Settings = {
     nostrAdditionalNip05Identities: parseNip05Identities(
       map.nostrAdditionalNip05Identities
     ),
-      nostrRelays: safeParseJSON(map.nostrRelays, ["wss://relay.damus.io","wss://nos.lol"]),
+      nostrRelays: safeParseJSON(map.nostrRelays, ["wss://relay.ditto.pub","wss://relay.primal.net","wss://nos.lol"]),
       lightningAddress: map.lightningAddress || "",
       // NEW: theme
       themeChoice: map.themeChoice || "dark",

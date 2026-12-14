@@ -956,7 +956,7 @@ function nostrRelays() {
   try {
     return relaysFrom(Settings.getAll());
   } catch {
-    return ["wss://relay.damus.io", "wss://nos.lol"];
+    return ["wss://relay.ditto.pub", "wss://relay.primal.net", "wss://nos.lol"];
   }
 }
 
