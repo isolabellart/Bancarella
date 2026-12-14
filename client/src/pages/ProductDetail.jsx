@@ -1,3 +1,4 @@
+import { localizedArtworkSubtitle, localizedArtworkDescription } from "../utils/artworkDescription.js";
 import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 import React, { useEffect, useMemo, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
@@ -296,7 +297,7 @@ export default function ProductDetail() {
           >
             {p.title}
           </motion.h1>
-          {p.subtitle && <div className="bc-detail-subtitle">{p.subtitle}</div>}
+          {localizedArtworkSubtitle(p, language) && <div className="bc-detail-subtitle">{localizedArtworkSubtitle(p, language)}</div>}
           {isForSale && (
             <div className="artwork-detail-v2__price">
 
@@ -328,7 +329,7 @@ export default function ProductDetail() {
           )}
 
           <p className="bc-detail-description whitespace-pre-wrap">
-            {p.longDescription || p.description}
+            {localizedArtworkDescription(p, language)}
           </p>
 
           <div className="mt-8 flex flex-col gap-2">
