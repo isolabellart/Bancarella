@@ -943,3 +943,21 @@
 @media(max-width:360px) {
   .artwork-editor-measurements .artwork-editor-section-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+
+
+.artwork-editor-scroll { flex:1 1 auto; }
+.artwork-editor-photo-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+.admin-shell .artwork-editor-fields :is(.text-white\/70,.text-white\/60,.text-white\/40) { color:var(--admin-muted)!important; }
+.admin-shell .artwork-editor-fields :is(.bg-slate-950,.bg-slate-900,.bg-slate-800) { background-color:var(--admin-bg)!important; }
+.admin-shell .artwork-editor-fields :is(.ring-white\/10,.ring-white\/20) { --tw-ring-color:var(--admin-border); }
+.admin-shell .artwork-editor-photo-header > label,.admin-shell .artwork-editor-footer button:not(.artwork-editor-save) {
+  background:var(--admin-surface-raised)!important; color:var(--admin-text)!important; border:1px solid var(--admin-border); border-radius:4px;
+}
+.admin-shell .artwork-editor-photo-header > label { min-height:44px; display:inline-flex; align-items:center; }
+.admin-shell .artwork-editor-fields .text-amber-300 { color:var(--admin-accent)!important; }
+.admin-shell .artwork-editor-fields input::placeholder,.admin-shell .artwork-editor-fields textarea::placeholder { color:var(--admin-muted); opacity:.85; }
+@media(max-width:1023px) {
+  .artwork-editor-scroll { scroll-padding-top:64px; }
+  .artwork-editor-header h2 { font-size:24px; }
+  .artwork-editor-photo-header > label { flex:none; }
+}
