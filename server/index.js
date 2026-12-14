@@ -19,7 +19,8 @@ import { createNip05ResolutionCache } from "./nip05-cache.js";
 
 import { makeCors, sessions, logger, requireAdmin } from "./middleware.js";
 import { createAdminLoginLimiter } from "./admin-login-limiter.js";
-import { Products, Orders, Settings, ProductImages, ProductNostrPosts, NostrCarts, DEFAULT_TEASER_HASHTAGS, validDescriptionTranslations } from "./db.js";
+import { guestContact } from "./order-delivery.js";
+import { createOrderDelivery, Products, Orders, Settings, Zoom, ProductImages, ProductNostrPosts, NostrCarts, DEFAULT_TEASER_HASHTAGS, validDescriptionTranslations } from "./db.js";
 import { isEurope } from "./countries.js";
 import { makeId, now } from "./utils.js";
 
@@ -50,7 +51,7 @@ import {
   verifyLoginEvent,
   verifyCommentProof,
   extractProductIdFromTags,
-  sendDM,
+
   publishProductTeaser,
   makeCommentProof,
   buildCoordinates,
@@ -151,6 +152,10 @@ const ONCHAIN_INVOICE_EXPIRES_IN = Math.max(600, Number(process.env.ONCHAIN_INVO
 // Admin/session
 const ADMIN_PIN = process.env.ADMIN_PIN || "1234";
 const SESSION_SECRET = process.env.SESSION_SECRET || "change_me";
+if (process.env.NODE_ENV === "production" && !PREVIEW_MODE &&
+    (ADMIN_PIN === "1234" || !ADMIN_PIN.trim() || SESSION_SECRET.trim().length < 32)) {
+  throw Error("Configure a private ADMIN_PIN and a random SESSION_SECRET of at least 32 characters");
+}
 const ADMIN_LANG = (() => {
   const raw = String(process.env.ADMIN_LANG || "").toLowerCase();
   return raw === "en" ? "en" : "it";
@@ -951,29 +956,7 @@ function nostrRelays() {
   }
 }
 
-/** DM helper (best effort). Uses admin-editable templates if present. */
-async function dmOrderUpdate(order, rawStatus) {
-  try {
-    // Only attempt if server has shop keys
-    if (!getShopKeys()) {
-      console.info("[nostr] dmOrderUpdate: skip (no server keys)", { orderId: order?.id, status: rawStatus });
-      return;
-    }
-    const ident = String(order?.contactNostr || "").trim();
-    if (!ident) {
-      console.info("[nostr] dmOrderUpdate: skip (no contactNostr)", { orderId: order?.id, status: rawStatus });
-      return;
-    }
-
-    const toHex = await resolveToPubkey(ident, { allowNip05: false }).catch((err) => {
-      console.error("[nostr] dmOrderUpdate: resolveToPubkey error", { orderId: order?.id, status: rawStatus, error: err?.message || err });
-      return null;
-    });
-    if (!toHex) {
-      console.warn("[nostr] dmOrderUpdate: skip (failed to resolve contactNostr)", { orderId: order?.id, status: rawStatus, contactNostr: ident });
-      return;
-    }
-
+export function orderMessage(order, rawStatus) {
     const s = Settings.getAll();
     const code = String(rawStatus).toUpperCase();
     const ctx = makeNotifyContext(order, code, s);
@@ -1004,18 +987,32 @@ async function dmOrderUpdate(order, rawStatus) {
       message = lines.join("\n");
     }
 
-    const relays = nostrRelays();
-    console.info("[nostr] dmOrderUpdate: sending DM", {
-      orderId: order?.id,
-      status: code,
-      toPubkey: toHex,
-      relays
-    });
-    await sendDM({ toPubkeyHex: toHex, message, relays });
-  } catch (err) {
-    console.error("[nostr] dmOrderUpdate: sendDM failed", { orderId: order?.id, status: rawStatus, error: err?.message || err });
-  }
+    return message;
 }
+
+// A database trigger records the job even if the process stops before this wake-up.
+const dmSecret = !TEST_MODE && !PREVIEW_MODE && getShopKeys()?.seckeyBytes;
+let running=false;
+async function dmOrderUpdate(){
+  if (!dmSecret || running) return;
+  running=true;
+  try {
+    const drain=createOrderDelivery({
+      secret:dmSecret, relays:nostrRelays(),
+      allowed:(process.env.NOSTR_DM_ALLOWED_RELAYS || "").split(",").map(x=>x.trim()).filter(Boolean),
+      legacy:process.env.NOSTR_DM_LEGACY_FALLBACK==="true",
+      mode:process.env.NOSTR_DM_MODE, message:orderMessage
+    });
+    for(let i=0;i<8;i++){
+      const result=await drain();
+      if(!result) break;
+      console.info("[nostr] order notification",result);
+    }
+  } catch { console.warn("[nostr] notification worker unavailable"); }
+  finally {running=false;}
+}
+if(dmSecret) setInterval(dmOrderUpdate,15000).unref();
+
 
 // ---------------------------------------------------------------------
 // Helpers for image endpoints
@@ -1043,7 +1040,7 @@ function strongEtag(key) {
 }
 
 function setCacheHeaders(res, etag, hidden) {
-  res.setHeader("Cache-Control", hidden ? "private, no-store" : "public, max-age=31536000, immutable");
+  res.setHeader("Cache-Control", hidden ? "private, no-store" : "private, no-cache");
   res.setHeader("ETag", etag);
 }
 
@@ -1079,7 +1076,7 @@ function imageHandler({ thumb }) {
 
       const mime = extractMimeFromDataUrl(src);
       const out = thumb
-        ? await cachedThumbnail(etag, () => sharp(decodeDataUrl(src).buf)
+        ? Zoom.thumb(record.hash) ?? await cachedThumbnail(etag, () => sharp(decodeDataUrl(src).buf)
           .resize({
             width: THUMB_MAX_SIDE,
             height: THUMB_MAX_SIDE,
@@ -1125,6 +1122,7 @@ if (PREVIEW_MODE) {
         path === "/api/public/nostr-testimonials" ||
         path === "/api/public/preview-comments-settings" ||
         path === "/api/products" ||
+        /^\/api\/products\/[\w-]+\/zoom\/\d+\/[a-f0-9-]+\/\d+\/\d+\/\d+$/.test(path) ||
         /^\/api\/products\/[^/]+$/.test(path) ||
         /^\/api\/products\/[^/]+\/(image|thumb)\/\d+(\.[a-zA-Z0-9]+)?$/.test(path)
       );
@@ -1496,7 +1494,7 @@ app.get("/api/products/:id", (req, res) => {
   const publicProduct = p.artworkStatus === "for_sale"
     ? p
     : (({ priceSats, ...rest }) => rest)(p);
-  res.json({ ...publicProduct, imageUrls, thumbUrls, absImageUrls, absThumbUrls, nostr: { coordinates } });
+  res.json({ ...publicProduct, zoom: Zoom.list(p.id), imageUrls, thumbUrls, absImageUrls, absThumbUrls, nostr: { coordinates } });
 });
 
 // Binary image endpoints (full + thumbnail)
@@ -1830,7 +1828,7 @@ app.get("/api/admin/products/:id", requireAdmin, (req, res) => {
   });
   const absImageUrls = imageUrls.map((u) => ensureAbsoluteFromReq(req, u));
   const absThumbUrls = thumbUrls.map((u) => ensureAbsoluteFromReq(req, u));
-  res.json({ ...product, imageUrls, thumbUrls, absImageUrls, absThumbUrls, nostr });
+  res.json({ ...product, zoom: Zoom.list(product.id), imageUrls, thumbUrls, absImageUrls, absThumbUrls, nostr });
 });
 
 app.put("/api/admin/products/:id/nostr/teaser", requireAdmin, (req, res) => {
@@ -2029,17 +2027,17 @@ app.post("/api/admin/orders/:id/status", requireAdmin, async (req, res) => {
       return res.status(400).json({ error: "Courier and tracking are required for SHIPPED" });
     }
 
-    const updated = Orders.setStatus(id, status, { courier, tracking });
-    if (status === "PAID" && existing?.status !== "PAID" && Array.isArray(updated?.items)) {
-      for (const it of updated.items) {
-        try { Products.consumeStock(it.productId, it.qty || 1); } catch {}
-      }
+    const paidStates = ["PAID", "PREPARATION", "SHIPPED"];
+    const before = paidStates.indexOf(existing.status);
+    if ((before >= 0 && paidStates.indexOf(status) < before) ||
+        (before < 0 && paidStates.indexOf(status) > 0)) {
+      return res.status(409).json({ error: "Invalid payment transition" });
     }
-
-    if (status === "PAID" && existing.status !== "PAID") notifyPaidOnce(updated);
+    const updated = Orders.setStatus(id, status, { courier, tracking });
+    if (updated?.__justPaid) notifyPaidOnce(updated);
 
     // NOSTR DM on status change
-    try { await dmOrderUpdate(updated, status); } catch {}
+    try { void dmOrderUpdate(updated, status); } catch {}
 
     // Email only when the order status actually changes
     if (String(existing.status || "").toUpperCase() !== status) {
@@ -2063,7 +2061,16 @@ app.delete("/api/admin/orders/:id", requireAdmin, (req, res) => {
 });
 
 // Products (mutations)
-app.post("/api/admin/products", requireAdmin, (req, res) => {
+Zoom.register(app, requireAdmin);
+function checkUploadTokens(req,res,next) {
+  const images = req.body?.images;
+  if (Array.isArray(images) && images.some(src => typeof src === "string" &&
+      src.trim().startsWith("zoom:") && !Zoom.valid(src.trim()))) {
+    return res.status(409).json({error:"Artwork upload missing or expired"});
+  }
+  next();
+}
+app.post("/api/admin/products", requireAdmin, checkUploadTokens, (req, res) => {
   const {
     title, subtitle, description, longDescription, descriptionTranslations, subtitleTranslations, priceSats, images, mainImageIndex,
     widthCm, heightCm, depthCm,
@@ -2081,6 +2088,7 @@ app.post("/api/admin/products", requireAdmin, (req, res) => {
   if ([descriptionTranslations, subtitleTranslations].some(value => value !== undefined && !validDescriptionTranslations(value))) {
     return res.status(400).json({ error: "Invalid description translations" });
   }
+  const saved = Zoom.settle(() => {
   const created = Products.create({
     title,
     subtitle: subtitle || "",
@@ -2102,9 +2110,11 @@ app.post("/api/admin/products", requireAdmin, (req, res) => {
   });
   if (available === false) Products.update(created.id, { available: false });
   if (hidden === true) Products.update(created.id, { hidden: true });
-  res.json(Products.get(created.id));
+  return Products.get(created.id);
+  });
+  res.json(saved);
 });
-app.put("/api/admin/products/:id", requireAdmin, (req, res) => {
+app.put("/api/admin/products/:id", requireAdmin, checkUploadTokens, (req, res) => {
   const id = req.params.id;
   const patch = {};
   if (req.body.title !== undefined) patch.title = req.body.title;
@@ -2147,7 +2157,7 @@ app.put("/api/admin/products/:id", requireAdmin, (req, res) => {
     ? makeDefaultTeaserContent(previous, { productUrl, hashtags })
     : "";
 
-  const changed = Products.update(id, patch);
+  const changed = Zoom.settle(() => Products.update(id, patch));
   if (!changed) return res.status(404).json({ error: "Not found" });
 
   if (
@@ -2165,7 +2175,7 @@ app.put("/api/admin/products/:id", requireAdmin, (req, res) => {
   res.json(changed);
 });
 app.delete("/api/admin/products/:id", requireAdmin, (req, res) => {
-  Products.remove(req.params.id);
+  Zoom.settle(() => Products.remove(req.params.id));
   res.json({ ok: true });
 });
 
@@ -2243,6 +2253,11 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
     }
 
     const country = sanitizedCustomer.country;
+    if (new Set(items.map(i => i?.productId)).size !== items.length ||
+        items.some(i => !i || typeof i.productId !== "string" || !i.productId ||
+          (i.qty !== undefined && (!Number.isSafeInteger(i.qty) || i.qty < 1)))) {
+      return res.status(400).json({error:"Invalid or duplicate cart entry"});
+    }
     const loaded = items.map(({ productId, qty }) => {
       const p = Products.get(productId, { includeImages: false });
       if (!p || p.artworkStatus !== "for_sale" || !p.available || p.hidden) throw new Error(`Item not available: ${productId}`);
@@ -2332,6 +2347,13 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
       (req.session?.nostrPubkey ? `nostr:${req.session.nostrPubkey}` : "") ||
       (req.session?.cid || "");
 
+    // Account ownership comes only from the signed session. A guest contact never grants access.
+    if (!req.session?.nostrPubkey && sanitizedCustomer.contactNostr) {
+      const resolved = await guestContact(sanitizedCustomer.contactNostr,
+        process.env.NOSTR_DM_NIP05_DOMAINS, resolveToPubkey);
+      if (!resolved) return res.status(400).json({error:"Use a valid Nostr npub or leave the field blank"});
+      sanitizedCustomer.contactNostr = resolved;
+    }
     const baseOrderPayload = {
       clientId,
       items: loaded,
@@ -2632,12 +2654,9 @@ async function handleInvoiceStatus(req, res) {
 
     if (status === "PAID") {
       const order = Orders.markPaidByHash(req.params.hash);
-      if (order?.__justPaid && order?.items?.length) {
-        for (const it of order.items) Products.consumeStock(it.productId, it.qty || 1);
-      }
       notifyPaidOnce(order); // << ntfy
       // NOSTR DM on PAID
-      try { await dmOrderUpdate(order, "PAID"); } catch {}
+      try { void dmOrderUpdate(order, "PAID"); } catch {}
       // Email on PAID
       try { await sendOrderStatusEmail(order, "PAID"); } catch {}
     } else if (status === "EXPIRED") {
@@ -2700,11 +2719,8 @@ async function handleOnchainStatus(req, res) {
       const updated =
         Orders.markPaidBySwapId(swapId) ||
         Orders.markPaidByHash(order.paymentHash || order.id);
-      if (updated?.__justPaid && updated?.items?.length) {
-        for (const it of updated.items) Products.consumeStock(it.productId, it.qty || 1);
-      }
       notifyPaidOnce(updated);
-      try { await dmOrderUpdate(updated, "PAID"); } catch {}
+      try { void dmOrderUpdate(updated, "PAID"); } catch {}
       try { await sendOrderStatusEmail(updated, "PAID"); } catch {}
     } else if (mappedStatus === "EXPIRED" || mappedStatus === "FAILED") {
       Orders.finishPending(order.id, mappedStatus);
@@ -2788,11 +2804,8 @@ async function handleInvoiceStream(req, res) {
 
       if (status === "PAID") {
         const order = Orders.markPaidByHash(paymentHash);
-        if (order?.__justPaid && order?.items?.length) {
-          for (const it of order.items) Products.consumeStock(it.productId, it.qty || 1);
-        }
         notifyPaidOnce(order); // << ntfy
-        try { await dmOrderUpdate(order, "PAID"); } catch {}
+        try { void dmOrderUpdate(order, "PAID"); } catch {}
         try { await sendOrderStatusEmail(order, "PAID"); } catch {}
         closeAll();
       }
@@ -2860,11 +2873,8 @@ async function handleOnchainStream(req, res) {
     const updated =
       Orders.markPaidBySwapId(swapId) ||
       Orders.markPaidByHash(order.paymentHash || order.id);
-    if (updated?.__justPaid && updated?.items?.length) {
-      for (const it of updated.items) Products.consumeStock(it.productId, it.qty || 1);
-    }
     notifyPaidOnce(updated);
-    try { await dmOrderUpdate(updated, "PAID"); } catch {}
+    try { void dmOrderUpdate(updated, "PAID"); } catch {}
     try { await sendOrderStatusEmail(updated, "PAID"); } catch {}
     if (!isPersistedPaid()) return;
     send({ ...payload, status: "PAID", rawStatus: rawStatus || payload.rawStatus || "invoice.paid" });
@@ -2998,11 +3008,8 @@ app.post(BTCPAY_WEBHOOK_PATH, async (req, res) => {
 
     if (mapped === "PAID" || mapped === "CONFIRMED") {
       const order = Orders.markPaidByHash(invoiceId);
-      if (order?.__justPaid && order?.items?.length) {
-        for (const it of order.items) Products.consumeStock(it.productId, it.qty || 1);
-      }
       notifyPaidOnce(order);
-      try { await dmOrderUpdate(order, "PAID"); } catch {}
+      try { void dmOrderUpdate(order, "PAID"); } catch {}
       try { await sendOrderStatusEmail(order, "PAID"); } catch {}
     } else if (mapped === "EXPIRED") {
       Orders.finishPending(Orders.byPaymentHash(invoiceId)?.id, mapped);
@@ -3019,7 +3026,7 @@ app.post(BTCPAY_WEBHOOK_PATH, async (req, res) => {
 // NOSTR: Login routes (challenge + verify) + me/logout
 // ────────────────────────────────────────────────────────────────────
 app.get("/api/nostr/login/challenge", (req, res) => {
-  const ch = makeId();
+  const ch = crypto.randomBytes(32).toString("hex");
   req.session.nostrChallenge = ch;
   res.json({ challenge: ch, domain: req.headers.host || "" });
 });
@@ -3233,11 +3240,8 @@ if (!TEST_MODE && !PREVIEW_MODE) (function startPaymentUpdatesWatcher() {
   startPaymentWatcher({
     onPaid: async (hash) => {
       const order = Orders.markPaidByHash(hash);
-      if (order?.__justPaid && order?.items?.length) {
-        for (const it of order.items) Products.consumeStock(it.productId, it.qty || 1);
-      }
       notifyPaidOnce(order);
-      try { await dmOrderUpdate(order, "PAID"); } catch {}
+      try { void dmOrderUpdate(order, "PAID"); } catch {}
       try { await sendOrderStatusEmail(order, "PAID"); } catch {}
     }
   });
@@ -3267,11 +3271,8 @@ if (!TEST_MODE && !PREVIEW_MODE) (function startPendingInvoiceSweeper() {
                 const updated =
                   Orders.markPaidBySwapId(o.onchainId || o.onchainSwapId || o.boltzSwapId) ||
                   Orders.markPaidByHash(o.paymentHash || o.id);
-                if (updated?.__justPaid && updated?.items?.length) {
-                  for (const it of updated.items) Products.consumeStock(it.productId, it.qty || 1);
-                }
                 notifyPaidOnce(updated);
-                try { await dmOrderUpdate(updated, "PAID"); } catch {}
+                try { void dmOrderUpdate(updated, "PAID"); } catch {}
                 try { await sendOrderStatusEmail(updated, "PAID"); } catch {}
                 continue;
               }
@@ -3306,11 +3307,8 @@ if (!TEST_MODE && !PREVIEW_MODE) (function startPendingInvoiceSweeper() {
 
           if (st === "PAID") {
             const order = Orders.markPaidByHash(o.paymentHash);
-            if (order?.__justPaid && order?.items?.length) {
-              for (const it of order.items) Products.consumeStock(it.productId, it.qty || 1);
-            }
             notifyPaidOnce(order);
-            try { await dmOrderUpdate(order, "PAID"); } catch {}
+            try { void dmOrderUpdate(order, "PAID"); } catch {}
             try { await sendOrderStatusEmail(order, "PAID"); } catch {}
           } else if (st === "EXPIRED") {
             Orders.finishPending(o.id, st);
@@ -3363,11 +3361,8 @@ if (ENABLE_WEBHOOKS && !PREVIEW_MODE) {
         const hash = evt?.transaction?.initiationVia?.paymentHash;
         if (hash) {
           const order = Orders.markPaidByHash(hash);
-          if (order?.__justPaid && order?.items?.length) {
-            for (const it of order.items) Products.consumeStock(it.productId, it.qty || 1);
-          }
           notifyPaidOnce(order); // << ntfy
-          try { await dmOrderUpdate(order, "PAID"); } catch {}
+          try { void dmOrderUpdate(order, "PAID"); } catch {}
           try { await sendOrderStatusEmail(order, "PAID"); } catch {}
         }
       }

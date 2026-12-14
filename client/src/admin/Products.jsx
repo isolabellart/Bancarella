@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import api from "../services/api.js";
 import { absoluteApiUrl } from "../services/api.js";
-import { compressImageFile } from "../utils/image.js";
+
 import AsyncButton from "../components/AsyncButton.jsx";
 import { useAdminI18n } from "./i18n.jsx";
 import { languages } from "../store/atelier.js";
@@ -32,21 +32,6 @@ function sanitizeImagePayload(list = []) {
   return list
     .map((src) => (typeof src === "string" ? src.trim() : ""))
     .filter(Boolean);
-}
-
-function filesToDataURLs(fileList, limit = 5) {
-  // (kept for back-compat if ever reused elsewhere; not used below)
-  const files = Array.from(fileList).slice(0, limit);
-  const readers = files.map(
-    f =>
-      new Promise((resolve, reject) => {
-        const r = new FileReader();
-        r.onload = () => resolve(String(r.result));
-        r.onerror = reject;
-        r.readAsDataURL(f);
-      })
-  );
-  return Promise.all(readers);
 }
 
 export default function Products({ create = false }) {
@@ -560,10 +545,10 @@ export default function Products({ create = false }) {
                         {t("Modifica", "Edit")}
                       </button>
                       <AsyncButton onClick={async () => {
-                        const { title, subtitle, description, longDescription, descriptionTranslations, subtitleTranslations, images, priceSats,
+                        const { title, subtitle, description, longDescription, descriptionTranslations, subtitleTranslations, images, thumbs, zoom, priceSats,
                           widthCm, heightCm, depthCm, showDimensions, mainImageIndex } = await fetchProductDetail(p.id);
                         setEditing({ title: title + t(" (copia)", " (copy)"), subtitle, description,
-                          longDescription, descriptionTranslations, subtitleTranslations, images, priceSats, widthCm, heightCm, depthCm, mainImageIndex,
+                          longDescription, descriptionTranslations, subtitleTranslations, thumbs, zoom, images:images.map((v,i)=>zoom?.[i] ? "zoom:"+zoom[i].id : v), priceSats, widthCm, heightCm, depthCm, mainImageIndex,
                           showDimensions, hidden:true, available:true, artworkStatus:"for_sale",
                           isUnique:true, quantityAvailable:1 });
                       }}>{t("Duplica","Duplicate")}</AsyncButton>
@@ -753,49 +738,38 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
     return { hasErrors, errors };
   }
 
+  const [upload, setUpload] = useState("");
+  const [reports,setReports] = useState([]);
   async function addFiles(e) {
-    if (!e.target.files?.length) return;
-    const remaining = maxPhotos - images.length;
-    if (remaining <= 0) {
-      alert(`Massimo ${maxPhotos} foto.`);
-      return;
-    }
-  // Compress in the browser - low CPU, very simple for grandma
-    const files = Array.from(e.target.files).slice(0, remaining);
-
+    const files = Array.from(e.target.files || []).slice(0,maxPhotos-images.length);
+    e.target.value = "";
+    setFormError("");
     for (const f of files) {
       try {
-        // Full (existing behavior)
-        const full = f.size <= 150 * 1024
-          ? await fileToDataUrl(f)
-          : await compressImageFile(f, {
-              maxSide: 1600,
-              mimeType: 'image/webp',
-              quality: 0.82,
-              targetBytes: 600 * 1024,
-            });
-
-        // NEW: small thumbnail (~400px long side, ~100KB target)
-        const thumb = f.size <= 80 * 1024
-          ? await fileToDataUrl(f)
-          : await compressImageFile(f, {
-              maxSide: 400,
-              mimeType: 'image/webp',
-              quality: 0.8,
-              targetBytes: 100 * 1024,
-            });
-
-        setImages((arr) => [...arr, full]);
-        setThumbs((arr) => [...arr, thumb]);
-      } catch {
-        const dataUrl = await fileToDataUrl(f);
-        setImages((arr) => [...arr, dataUrl]);
-        setThumbs((arr) => [...arr, dataUrl]);
-      }
-      // Yield to keep UI responsive on low-end devices
-      // eslint-disable-next-line no-await-in-loop
-      await new Promise(requestAnimationFrame);
+        if (!f.size || f.size>32*1024*1024) throw new Error("size");
+        setUpload("0%");
+        const {data} = await api.post("/admin/artwork",f,{
+          headers:{"Content-Type":"application/octet-stream"},
+          onUploadProgress:({loaded})=>setUpload(loaded>=f.size
+            ? t("Elaborazione Deep Zoom…","Generating Deep Zoom…")
+            : Math.floor(100*loaded/f.size)+"%")
+        });
+        setImages(v=>[...v,data.token]);
+        setThumbs(v=>[...v,data.thumbnail]);
+        setReports(v=>[...v,{...data,thumbnail:undefined,input:f.size}]);
+      } catch(err) {
+        setFormError(err.response?.status===429 ? t("Server occupato, riprova.","Server busy, retry.")
+          : err.response?.status===507 ? t("Spazio insufficiente.","Insufficient space.")
+          : t("Foto non caricata. Verifica formato e limiti.","Upload failed. Check format and limits."));
+        break;
+      } finally { setUpload(""); }
     }
+  }
+
+  function movePhoto(i,j) {
+    const swap = list => { const next=list.slice(); [next[i],next[j]]=[next[j],next[i]]; return next; };
+    setImages(swap); setThumbs(swap);
+    setMainImageIndex(k=>k===i?j:k===j?i:k);
   }
 
   function removeImage(i) {
@@ -837,6 +811,7 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
     });
   };
   async function save() {
+    if (upload) return;
     setFormMessage("");
     setFormError("");
     const { hasErrors, errors } = validate();
@@ -1009,12 +984,19 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
                   {t("+ Aggiungi foto", "+ Add photos")}
                   <input
                     type="file"
-                    accept="image/*"
+                    disabled={!!upload || images.length>=maxPhotos}
+                    accept="image/jpeg,image/png,image/webp,image/tiff"
                     multiple
                     className="hidden"
                     onChange={addFiles}
                   />
                 </label>
+              </div>
+              <div role="status" className="text-xs my-2">
+                {upload || "JPEG · PNG · WebP · TIFF · 32 MiB · 80 MP"}
+                {reports.filter(x=>images.includes(x.token)).map(x=><p key={x.token}>
+                  {x.width} × {x.height} · {(x.input/1048576).toFixed(2)} → {(x.bytes/1048576).toFixed(2)} MiB · {x.tileCount} {t("tasselli","tiles")}
+                </p>)}
               </div>
               {formErrors.images ? (
                 <div className="text-xs text-amber-300 mb-2">{formErrors.images}</div>
@@ -1034,7 +1016,9 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
                       }`}
                     >
                       <img src={thumbs[i] || src} className="artwork-editor-thumbnail" alt={t("Foto opera", "Artwork photo") + " " + (i + 1)} />
-                      <div className="artwork-editor-photo-actions">
+                      <div className="artwork-editor-photo-actions" style={{flexWrap:"wrap"}}>
+                        {i>0 && <button type="button" aria-label={t("Sposta prima","Move earlier")} onClick={()=>movePhoto(i,i-1)}>←</button>}
+                        {i+1<images.length && <button type="button" aria-label={t("Sposta dopo","Move later")} onClick={()=>movePhoto(i,i+1)}>→</button>}
                         <button
                           className={`px-2 py-1 rounded-lg text-xs ${
                             i === mainImageIndex
@@ -1314,7 +1298,7 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
             </button>
             <AsyncButton
               className="artwork-editor-save"
-              onClick={save}
+              disabled={!!upload} onClick={save}
               busyText={isNew ? t("Aggiungo...", "Adding...") : t("Salvo...", "Saving...")}
             >
               {isNew ? t("Aggiungi", "Add") : t("Salva", "Save")}
@@ -1719,11 +1703,3 @@ function toNumOrNull(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-async function fileToDataUrl(file) {
-  const r = new FileReader();
-  return new Promise((resolve, reject) => {
-    r.onload = () => resolve(String(r.result));
-    r.onerror = reject;
-    r.readAsDataURL(file);
-  });
-}

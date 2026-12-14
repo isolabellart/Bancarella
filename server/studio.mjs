@@ -18,7 +18,7 @@ const work = realpathSync(join(import.meta.dirname, ".."));
 const client = join(work, "client");
 const host = "127.0.0.1";
 const origin = "http://127.0.0.1:8080";
-const dir = join(realpathSync(homedir()), "Library", "Application Support", "Bancarella", "Studio-20261214");
+const dir = join(realpathSync(homedir()), "Library", "Application Support", "Bancarella", "Studio-Unified-20261214");
 const file = join(dir, "shop-studio.sqlite");
 const pin = String(randomInt(10000000, 100000000));
 Object.assign(process.env, {
@@ -30,6 +30,9 @@ Object.assign(process.env, {
   LNURL_LIGHTNING_ADDRESS: "studio@example.invalid"
 });
 
+const {studioRelay}=await import("./studio-relay.mjs");
+try { await studioRelay(); } catch { throw Error("Studio relay self-test failed"); }
+console.log("Studio · NIP-17 + NIP-04 · loopback · decifratura OK");
 // Reserve the only listening socket before opening SQLite.
 let handler;
 const http = createServer((req, res) => {
@@ -104,8 +107,8 @@ if (!existing) {
 // Expose only selected routes, retaining Express authentication and session checks.
 const { app } = await import("./index.js");
 const routes = new Map([
-  ["GET", /^\/api\/(?:health|public\/store-logo|products(?:\/[\w-]+(?:\/(?:image|thumb)\/\d+(?:\.\w+)?)?)?|admin\/(?:config|me|overview|settings|orders|products(?:\/[\w-]+)?))$/],
-  ["POST", /^\/api\/admin\/(?:login|logout|products(?:\/reorder)?)$/],
+  ["GET", /^\/api\/(?:health|public\/store-logo|products\/[\w-]+\/zoom\/\d+\/[a-f0-9-]+\/\d+\/\d+\/\d+|products(?:\/[\w-]+(?:\/(?:image|thumb)\/\d+(?:\.\w+)?)?)?|admin\/(?:config|me|overview|settings|orders|products(?:\/[\w-]+)?))$/],
+  ["POST", /^\/api\/admin\/(?:artwork|login|logout|products(?:\/reorder)?)$/],
   ["PUT", /^\/api\/admin\/(?:settings|products\/[\w-]+(?:\/nostr\/teaser)?)$/],
   ["DELETE", /^\/api\/admin\/products\/[\w-]+$/]
 ]);

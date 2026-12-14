@@ -404,6 +404,8 @@ if (!sGet.get("boltzRescueNextIndex")) sSet.run("boltzRescueNextIndex", "0");
 
 const EMPTY_IMAGES_JSON = "[]";
 const MAX_PRODUCT_IMAGES = 8;
+import { zoomStore } from "./zoom-store.js";
+export const Zoom = zoomStore(db);
 const KEEP_IMAGE_TOKEN_PREFIX = "keep:";
 
 const selectImagesStmt = db.prepare(`SELECT data FROM product_images WHERE productId=? ORDER BY idx ASC`);
@@ -461,7 +463,9 @@ function prepareImagePayload(images, { preNormalized, resolveExisting } = {}) {
   const list = Array.isArray(preNormalized) ? preNormalized : normalizeImageInputs(images);
   const payload = [];
   for (const entry of list) {
-    if (entry.startsWith("data:")) {
+    if (entry.startsWith("zoom:")) {
+      payload.push(Zoom.resolve(entry));
+    } else if (entry.startsWith("data:")) {
       payload.push({ data: entry, hash: hashDataUrl(entry) });
     } else if (entry.startsWith(KEEP_IMAGE_TOKEN_PREFIX) && typeof resolveExisting === "function") {
       const idxToken = entry.slice(KEEP_IMAGE_TOKEN_PREFIX.length);
@@ -1529,6 +1533,9 @@ function normalizeProductRow(row, { includeImages = false } = {}) {
   return base;
 }
 
+import {installQueue, deliveryWorker} from "./order-delivery.js";
+installQueue(db);
+export const createOrderDelivery = options=>deliveryWorker({...options,db,orderById:id=>Orders.get(id)});
 export const Orders = {
   all() {
     return db
@@ -1714,28 +1721,10 @@ export const Orders = {
     return this.get(id);
   },
   markPaidByHash(paymentHash) {
-    const current = this.byPaymentHash(paymentHash);
-    if (!current) return null;
-    const statusUpper = String(current.status || "").toUpperCase();
-    const alreadyPaid = statusUpper === "PAID" || statusUpper === "PREPARATION" || statusUpper === "SHIPPED";
-    if (!alreadyPaid) {
-      db.prepare(`UPDATE orders SET status='PAID' WHERE paymentHash=?`).run(paymentHash);
-    }
-    const next = alreadyPaid ? current : this.byPaymentHash(paymentHash);
-    if (next) next.__justPaid = !alreadyPaid;
-    return next;
+    return paymentHash ? settlePayment(() => this.byPaymentHash(paymentHash)) : null;
   },
-  markPaidBySwapId(boltzSwapId) {
-    const current = this.bySwapId(boltzSwapId);
-    if (!current) return null;
-    const statusUpper = String(current.status || "").toUpperCase();
-    const alreadyPaid = statusUpper === "PAID" || statusUpper === "PREPARATION" || statusUpper === "SHIPPED";
-    if (!alreadyPaid) {
-      db.prepare(`UPDATE orders SET status='PAID' WHERE onchainId=? OR onchainSwapId=? OR boltzSwapId=?`).run(boltzSwapId, boltzSwapId, boltzSwapId);
-    }
-    const next = alreadyPaid ? current : this.bySwapId(boltzSwapId);
-    if (next) next.__justPaid = !alreadyPaid;
-    return next;
+  markPaidBySwapId(reference) {
+    return reference ? settlePayment(() => this.bySwapId(reference)) : null;
   },
   updateBoltzStatus(boltzSwapId, status) {
     if (!boltzSwapId) return null;
@@ -1743,6 +1732,7 @@ export const Orders = {
     return this.bySwapId(boltzSwapId);
   },
   setStatus(id, status, extras = {}) {
+    if (status === "PAID") return settlePayment(() => this.get(id));
     const cur = this.get(id);
     if (!cur) return null;
     const courier = (extras.courier !== undefined) ? String(extras.courier || "") : cur.courier || "";
@@ -1766,6 +1756,21 @@ export const Orders = {
       .all().map(normalizeOrderRow);
   },
 };
+
+// One writer owns the transition, stock decrement and notification trigger.
+// A late confirmation can recover an expired invoice but cannot regress shipping.
+function settlePayment(find) {
+  return db.transaction(() => {
+    const current = find();
+    if (!current) return null;
+    const changed = db.prepare(`UPDATE orders SET status='PAID' WHERE id=?
+      AND upper(status) NOT IN ('PAID','PREPARATION','SHIPPED')`).run(current.id).changes === 1;
+    if (changed) {
+      for (const item of current.items || []) Products.consumeStock(item.productId, item.qty || 1);
+    }
+    return { ...Orders.get(current.id), __justPaid: changed };
+  }).immediate();
+}
 
 function normalizeOrderRow(o) {
   return {

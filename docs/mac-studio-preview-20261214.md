@@ -1,14 +1,25 @@
-# Mac Studio candidate — 2026-12-14
+# Bancarella Studio · 14 dicembre 2026
 
-Local test candidate only. Do not merge or deploy this branch to production: it uses a separate Studio profile, not a release configuration.
+Branch dedicato `preview/mac-atelier-unified-20261214`. Base #27 con descrizioni HTML e editor di #23–24. Include #21, #22, #25 e la proposta di licenza #26. Nessun aggiornamento del negozio Debian o della demo pubblica.
 
-Includes PR #24 (catalogue search, bilingual artwork editor, responsive portrait layout, draft preview and collapsed shipping) at 39d543d and the two changed files from PR #23 at 1754969 (readable public artwork descriptions). Both source revisions had successful Linux CI. The discovery change is covered by tests; Studio serves the Vite shell, so it does not exercise the production HTML route in the browser.
+## Avvio isolato
 
-No Deep Zoom (#25) or NIP-17 (#22) integration: both remain incomplete. License PR #26 is separate. No dependency changes.
+Usare una copia Git separata e verificare lo SHA della PR. Con Node 24, installare in client e server con `npm ci --include=dev --include=optional --ignore-scripts --no-fund --no-audit` e controllare `npm audit`. Dalla radice eseguire `node server/studio.mjs`. Aprire http://127.0.0.1:8080/admin e usare il PIN temporaneo mostrato nel Terminale. Chiudere con Ctrl+C. Per riaprire basta ripetere il comando Node dalla stessa cartella.
 
-## Local launch
-Node 24 (at least 24.15), npm, Git. Stop any prior Studio with Ctrl+C in its own terminal. Create a fresh detached worktree from this candidate, not the existing development checkout. Never copy .env or production data.
+Dati sintetici in `~/Library/Application Support/Bancarella/Studio-Unified-20261214/shop-studio.sqlite`. Ogni riapertura produce un backup SQLite verificato nella stessa cartella. Controllare lo spazio dopo molte prove. Conservare i backup. Le versioni precedenti restano separate. Non copiare configurazioni o dati reali. In Studio il server opera in modalità test con un elenco limitato di route locali e il client usa VITE_PREVIEW_MODE. Il checkout reale è bloccato. La demo pubblica rimane distinta.
 
-Install in server and client with npm ci --ignore-scripts --no-audit --no-fund. Inspect audit results with npm audit --audit-level=high in both directories; stop on high/critical findings or audit failure. Rebuild only better-sqlite3 in server (npm rebuild better-sqlite3 --foreground-scripts). Verify the native better-sqlite3 and sharp imports before launching. Run client npm run test:run and npm run build, and server tests with a disposable DB_FILE, NODE_ENV=test, ENABLE_WEBHOOKS=false and DOTENV_CONFIG_PATH=/dev/null. Then run node server/studio.mjs from worktree root. Local store http://127.0.0.1:8080/ and admin http://127.0.0.1:8080/admin, PIN printed locally, never share it.
+Verificare ricerca anche tra le opere nascoste, anteprima delle modifiche, salvataggio e riapertura. Cambiare lingua e tema. Provare una fotografia di prova come immagine principale e aprirla nella vetrina. Vedi [Deep Zoom](artwork-deep-zoom.md).
 
-Studio uses separate ~/Library/Application Support/Bancarella/Studio-20261214/shop-studio.sqlite with synthetic seed data; verified timestamped SQLite backups are retained across restarts. Old Studio untouched. Loopback only, test mode, VITE_PREVIEW_MODE=true, restricted API, no real orders or notifications. Test search including hidden/archive, IT/EN and monolingual editor, title unchanged, unsaved preview, shipping disclosure, save/reopen, 320/390 px portrait and shop button, light/dark, image proportions. Check health and blocked checkout. No real payment or identity credentials. Native Mac validation and integrated CI remain required.
+## Notifiche
+
+All'avvio Studio esegue un collaudo su WebSocket loopback con chiavi effimere e database in memoria. Verifica le firme e decifra sul lato destinatario, anche dopo un errore della copia mittente. Il comando `node server/studio-smoke.mjs` usa una home temporanea per verificare anche login, upload, isolamento e riavvio. Richiede la porta 8080 libera.
+
+Fuori da Studio le transizioni PAID, PREPARATION e SHIPPED accodano una sola notifica per ordine e stato. Nessun invio retroattivo. L'account firmato ha precedenza. Un contatto ospite riceve soltanto lo stato. Per un alias ospite configurare esclusivamente domini HTTPS affidabili in NOSTR_DM_NIP05_DOMAINS. La risoluzione viene fissata al checkout e non autentica l'ospite.
+
+In modalità auto, i relay configurati vengono interrogati per gli eventi firmati 10050. Aggiungere a NOSTR_DM_ALLOWED_RELAYS gli ulteriori inbox WSS autorizzati. Se nessun inbox pubblicizzato è autorizzato, l'invio resta bloccato. Il worker non gestisce challenge relay AUTH. Con NOSTR_DM_LEGACY_FALLBACK=true il formato NIP-04 viene scelto solo dopo risposte complete senza inbox. NOSTR_DM_MODE=nip04 forza esplicitamente il formato legacy per il negozio. Evitare di modificare la politica mentre ci sono ordini in corso.
+
+La tabella order_delivery conserva l'evento cifrato durante i retry e riutilizza lo stesso ID. Sono previsti sei tentativi con attese crescenti. Lo stato accepted richiede almeno un OK per il destinatario, non prova la lettura nel suo client. Una copia mittente dovuta ma respinta viene ritentata separatamente. Per diagnosi usare solo aggregati, senza esportare contenuti o identificatori.
+
+    SELECT status,state,count(*) FROM order_delivery GROUP BY status,state;
+
+Prima di qualsiasi pubblicazione verificare ancora la ricezione con due client controllati, le autorizzazioni dei relay, l'aspetto delle fotografie reali, i backup e [le attribuzioni](licensing-review.md).
