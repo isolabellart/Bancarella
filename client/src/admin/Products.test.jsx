@@ -116,4 +116,21 @@ describe("Products reorder status overlay", () => {
     expect(preview).not.toHaveTextContent("English draft");
     expect(screen.queryByRole("button", { name: "Purchase artwork" })).not.toBeInTheDocument();
   });
+  it("keeps shipping collapsed until requested without disturbing draft text", async () => {
+    render(<Products />);
+    await screen.findByText("Available painting");
+    fireEvent.click(screen.getByRole("button", { name: /Add product/ }));
+    const summary = screen.getByText("Shipping", { exact: true });
+    const details = summary.closest("details");
+    expect(details).not.toHaveAttribute("open");
+    const description = screen.getByRole("textbox", { name: "English description" });
+    fireEvent.change(description, { target: { value: "Draft to preserve" } });
+    fireEvent.click(summary);
+    expect(details).toHaveAttribute("open");
+    expect(screen.getByText(/Shipping prices come from Settings/)).toBeInTheDocument();
+    fireEvent.click(summary);
+    expect(details).not.toHaveAttribute("open");
+    expect(description).toHaveValue("Draft to preserve");
+    expect(screen.getByLabelText("Artwork preview")).toHaveTextContent("Draft to preserve");
+  });
 });
