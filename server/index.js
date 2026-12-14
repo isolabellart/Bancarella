@@ -19,7 +19,7 @@ import { createNip05ResolutionCache } from "./nip05-cache.js";
 
 import { makeCors, sessions, logger, requireAdmin } from "./middleware.js";
 import { createAdminLoginLimiter } from "./admin-login-limiter.js";
-import { Products, Orders, Settings, ProductImages, ProductNostrPosts, NostrCarts, DEFAULT_TEASER_HASHTAGS } from "./db.js";
+import { Products, Orders, Settings, ProductImages, ProductNostrPosts, NostrCarts, DEFAULT_TEASER_HASHTAGS, validDescriptionTranslations } from "./db.js";
 import { isEurope } from "./countries.js";
 import { makeId, now } from "./utils.js";
 
@@ -1724,11 +1724,12 @@ app.get("/api/admin/products", requireAdmin, (req, res) => {
   }
 
   const pageSize = Math.min(100, Math.max(1, pageSizeParam));
-  const total = Products.count();
+  const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 200) : "";
+  const total = Products.count({ search });
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(Math.max(1, pageParam), totalPages);
   const offset = (page - 1) * pageSize;
-  const rows = Products.pageForAdmin({ offset, limit: pageSize });
+  const rows = Products.pageForAdmin({ offset, limit: pageSize, search });
 
   const items = rows.map((p) => {
     const count = Math.max(0, Number(p.imageCount || 0));
@@ -2064,7 +2065,7 @@ app.delete("/api/admin/orders/:id", requireAdmin, (req, res) => {
 // Products (mutations)
 app.post("/api/admin/products", requireAdmin, (req, res) => {
   const {
-    title, subtitle, description, longDescription, priceSats, images, mainImageIndex,
+    title, subtitle, description, longDescription, descriptionTranslations, priceSats, images, mainImageIndex,
     widthCm, heightCm, depthCm,
     shippingZoneOverrides,
     available,
@@ -2077,11 +2078,15 @@ app.post("/api/admin/products", requireAdmin, (req, res) => {
   if (!title || !priceSats || !images?.length) {
     return res.status(400).json({ error: "title, priceSats, images required" });
   }
+  if (descriptionTranslations !== undefined && !validDescriptionTranslations(descriptionTranslations)) {
+    return res.status(400).json({ error: "Invalid description translations" });
+  }
   const created = Products.create({
     title,
     subtitle: subtitle || "",
     description: description || "",
     longDescription: longDescription || "",
+    descriptionTranslations,
     priceSats: Math.floor(priceSats),
     images,
     mainImageIndex: Math.max(0, (mainImageIndex|0)),
@@ -2105,6 +2110,12 @@ app.put("/api/admin/products/:id", requireAdmin, (req, res) => {
   if (req.body.subtitle !== undefined) patch.subtitle = req.body.subtitle || "";
   if (req.body.description !== undefined) patch.description = req.body.description || "";
   if (req.body.longDescription !== undefined) patch.longDescription = req.body.longDescription || "";
+  if (req.body.descriptionTranslations !== undefined) {
+    if (!validDescriptionTranslations(req.body.descriptionTranslations)) {
+      return res.status(400).json({ error: "Invalid description translations" });
+    }
+    patch.descriptionTranslations = req.body.descriptionTranslations;
+  }
   if (req.body.priceSats !== undefined) patch.priceSats = Math.floor(req.body.priceSats || 0);
   if (req.body.images !== undefined) patch.images = req.body.images;
   if (req.body.mainImageIndex !== undefined) patch.mainImageIndex = Math.max(0, (req.body.mainImageIndex | 0));
