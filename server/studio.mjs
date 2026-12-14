@@ -3,7 +3,7 @@ import { studioTestimonials } from "../client/src/nostr/studioTestimonials.js";
 import assert from "node:assert/strict";
 import { randomBytes, randomInt } from "node:crypto";
 import { once } from "node:events";
-import { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, realpathSync, } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
@@ -18,7 +18,7 @@ const work = realpathSync(join(import.meta.dirname, ".."));
 const client = join(work, "client");
 const host = "127.0.0.1";
 const origin = "http://127.0.0.1:8080";
-const dir = join(realpathSync(homedir()), "Library", "Application Support", "Bancarella", "Studio");
+const dir = join(realpathSync(homedir()), "Library", "Application Support", "Bancarella", "Studio-20261214");
 const file = join(dir, "shop-studio.sqlite");
 const pin = String(randomInt(10000000, 100000000));
 Object.assign(process.env, {
@@ -53,7 +53,6 @@ if (existing) {
   const copy = new Database(backup, { readonly: true });
   assert.equal(copy.pragma("integrity_check", { simple: true }), "ok");
   copy.close();
-  renameSync(backup, join(dir, "previous.sqlite"));
 }
 
 const { Products, Settings } = await import("./db.js");
