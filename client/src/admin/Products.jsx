@@ -926,8 +926,8 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
               <h3>{t("Opera e testi", "Artwork and text")}</h3>
               <div className="artwork-editor-section-grid">
             <div>
-              <label className="block text-sm text-white/70 mb-1">{t("Titolo", "Title")}</label>
-              <input
+              <label htmlFor="artwork-title" className="block text-sm text-white/70 mb-1">{t("Titolo", "Title")}</label>
+              <input id="artwork-title"
                 className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
                 value={title}
                 onChange={(e) => {
@@ -996,7 +996,7 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
               <div className="artwork-editor-section-grid">
             {/* Foto */}
             <div className="md:col-span-2">
-              <div className="flex items-end justify-between mb-2">
+              <div className="artwork-editor-photo-header">
                 <div>
                   <div className="text-sm text-white/70">
                     {t("Foto", "Photos")} ({images.length}/{maxPhotos})
@@ -1082,8 +1082,8 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
               </div>
             </div>
             <div>
-              <label className="block text-sm text-white/70 mb-1">{t("Larghezza (cm)", "Width (cm)")}</label>
-              <input
+              <label htmlFor="artwork-width" className="block text-sm text-white/70 mb-1">{t("Larghezza (cm)", "Width (cm)")}</label>
+              <input id="artwork-width"
                 type="number"
                 min={0}
                 step="1"
@@ -1094,8 +1094,8 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
               />
             </div>
             <div>
-              <label className="block text-sm text-white/70 mb-1">{t("Altezza (cm)", "Height (cm)")}</label>
-              <input
+              <label htmlFor="artwork-height" className="block text-sm text-white/70 mb-1">{t("Altezza (cm)", "Height (cm)")}</label>
+              <input id="artwork-height"
                 type="number"
                 min={0}
                 step="1"
@@ -1106,8 +1106,8 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
               />
             </div>
             <div>
-              <label className="block text-sm text-white/70 mb-1">{t("Profondità (cm)", "Depth (cm)")}</label>
-              <input
+              <label htmlFor="artwork-depth" className="block text-sm text-white/70 mb-1">{t("Profondità (cm)", "Depth (cm)")}</label>
+              <input id="artwork-depth"
                 type="number"
                 min={0}
                 step="1"
@@ -1124,8 +1124,8 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
               <h3>{t("Vendita e visibilità", "Sale and visibility")}</h3>
               <div className="artwork-editor-section-grid">
             <div>
-              <label className="block text-sm text-white/70 mb-1">{t("Prezzo (sats)", "Price (sats)")}</label>
-              <input
+              <label htmlFor="artwork-price" className="block text-sm text-white/70 mb-1">{t("Prezzo (sats)", "Price (sats)")}</label>
+              <input id="artwork-price"
                 type="number"
                 min={0}
                 step={1}
@@ -1163,10 +1163,10 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
                 </div>
               </label>
               <div>
-                <label className="block text-sm text-white/70 mb-1">
+                <label htmlFor="artwork-quantity" className="block text-sm text-white/70 mb-1">
                   {t("Quantità disponibile", "Available quantity")}
                 </label>
-                <input
+                <input id="artwork-quantity"
                   type="number"
                   min={0}
                   className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10 disabled:opacity-60"
@@ -1183,10 +1183,10 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
 
             {/* Stato dell'opera */}
             <div className="md:col-span-2">
-              <label className="block text-sm text-white/70 mb-1">
+              <label htmlFor="artwork-status" className="block text-sm text-white/70 mb-1">
                 {t("Stato dell'opera", "Artwork status")}
               </label>
-              <select
+              <select id="artwork-status"
                 className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
                 value={artworkStatus}
                 onChange={(e) => setArtworkStatus(e.target.value)}
@@ -1259,8 +1259,8 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
                       </div>
                       <div className="grid sm:grid-cols-[minmax(0,1fr)_auto] gap-3 items-end">
                         <div>
-                          <label className="block text-xs text-white/60 mb-1">{t("Override (sats)", "Override (sats)")}</label>
-                          <input
+                          <label htmlFor={`artwork-shipping-${zoneId}`} className="block text-xs text-white/60 mb-1">{t("Override (sats)", "Override (sats)")}</label>
+                          <input id={`artwork-shipping-${zoneId}`}
                             type="number"
                             min={0}
                             step="1"
