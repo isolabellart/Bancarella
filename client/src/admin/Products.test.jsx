@@ -81,4 +81,39 @@ describe("Products reorder status overlay", () => {
     await screen.findByText("Available painting");
     expect(screen.getByRole("button", { name: "Reorder" })).toBeEnabled();
   });
+  it("omits secondary-language editing and preview controls for English-only shops", async () => {
+    const original = mocks.apiGet.getMockImplementation();
+    mocks.apiGet.mockImplementation(async path => path === "/admin/settings"
+      ? { data: { atelier: { secondary: "" } } } : original(path));
+    render(<Products />);
+    await screen.findByText("Available painting");
+    fireEvent.click(screen.getByRole("button", { name: /Add product/ }));
+    expect(screen.getByRole("textbox", { name: "Subtitle", exact: true })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Preview language")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Subtitle — Italiano/)).not.toBeInTheDocument();
+    const preview = screen.getByLabelText("Artwork preview");
+    fireEvent.change(screen.getByRole("textbox", { name: "Subtitle", exact: true }), { target: { value: "Oil on canvas" } });
+    expect(preview).toHaveTextContent("Oil on canvas");
+  });
+
+  it("previews unsaved bilingual copy with independent fallbacks", async () => {
+    const original = mocks.apiGet.getMockImplementation();
+    mocks.apiGet.mockImplementation(async path => path === "/admin/settings"
+      ? { data: { atelier: { secondary: "it" } } } : original(path));
+    render(<Products />);
+    await screen.findByText("Available painting");
+    fireEvent.click(screen.getByRole("button", { name: /Add product/ }));
+    const language = await screen.findByLabelText("Preview language");
+    fireEvent.change(screen.getByRole("textbox", { name: "English subtitle" }), { target: { value: "Oil on paper" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "English description" }), { target: { value: "English draft" } });
+    fireEvent.change(screen.getByLabelText("Subtitle — Italiano (IT)"), { target: { value: "Olio su carta" } });
+    fireEvent.change(language, { target: { value: "it" } });
+    const preview = screen.getByLabelText("Artwork preview");
+    expect(preview).toHaveTextContent("Olio su carta");
+    expect(preview).toHaveTextContent("English draft");
+    fireEvent.change(screen.getByLabelText("Long description — Italiano (IT)"), { target: { value: "Bozza italiana" } });
+    expect(preview).toHaveTextContent("Bozza italiana");
+    expect(preview).not.toHaveTextContent("English draft");
+    expect(screen.queryByRole("button", { name: "Purchase artwork" })).not.toBeInTheDocument();
+  });
 });
