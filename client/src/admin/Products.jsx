@@ -166,6 +166,7 @@ export default function Products({ create = false }) {
       description: "",
       longDescription: "",
       descriptionTranslations: {},
+      subtitleTranslations: {},
       priceSats: 0,
       artworkStatus: "for_sale",
       images: [],
@@ -556,10 +557,10 @@ export default function Products({ create = false }) {
                         {t("Modifica", "Edit")}
                       </button>
                       <AsyncButton onClick={async () => {
-                        const { title, subtitle, description, longDescription, descriptionTranslations, images, priceSats,
+                        const { title, subtitle, description, longDescription, descriptionTranslations, subtitleTranslations, images, priceSats,
                           widthCm, heightCm, depthCm, showDimensions, mainImageIndex } = await fetchProductDetail(p.id);
                         setEditing({ title: title + t(" (copia)", " (copy)"), subtitle, description,
-                          longDescription, descriptionTranslations, images, priceSats, widthCm, heightCm, depthCm, mainImageIndex,
+                          longDescription, descriptionTranslations, subtitleTranslations, images, priceSats, widthCm, heightCm, depthCm, mainImageIndex,
                           showDimensions, hidden:true, available:true, artworkStatus:"for_sale",
                           isUnique:true, quantityAvailable:1 });
                       }}>{t("Duplica","Duplicate")}</AsyncButton>
@@ -668,6 +669,7 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, onClose, onSav
     initial.longDescription || initial.description || ""
   );
   const [translations, setTranslations] = useState(() => ({ ...initial.descriptionTranslations }));
+  const [subtitleTranslations, setSubtitleTranslations] = useState(() => ({ ...initial.subtitleTranslations }));
 
   const [images, setImages] = useState(() => mapInitialImagesForPayload(initial));
   const [thumbs, setThumbs] = useState(() => mapInitialThumbs(initial)); // local previews only
@@ -845,6 +847,7 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, onClose, onSav
       subtitle: subtitle.trim(),
       longDescription: longDescription,
       descriptionTranslations: translations,
+      subtitleTranslations,
       priceSats: Math.floor(Number(priceSats || 0)),
       artworkStatus,
       isUnique: !!isUnique,
@@ -989,10 +992,11 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, onClose, onSav
 
             <div className="md:col-span-2">
               <label className="block text-sm text-white/70 mb-1">
-                {t("Sottotitolo (anteprima in homepage)", "Subtitle (shown on home preview)")}
+                {t("Sottotitolo — English (EN)", "Subtitle — English (EN)")}
               </label>
               <input
                 className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                aria-label={t("Sottotitolo inglese", "English subtitle")}
                 value={subtitle}
                 onChange={(e) => setSubtitle(e.target.value)}
                 placeholder={t("Breve frase di anteprima", "Short preview sentence")}
@@ -1015,6 +1019,13 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, onClose, onSav
 
             {secondaryLanguage && secondaryLanguage !== "en" && (
               <div className="md:col-span-2">
+                <label className="block text-sm text-white/70 mb-1" htmlFor="artwork-secondary-subtitle">
+                  {t("Sottotitolo", "Subtitle")} — {languages[secondaryLanguage] || secondaryLanguage.toUpperCase()} ({secondaryLanguage.toUpperCase()})
+                </label>
+                <input id="artwork-secondary-subtitle" maxLength={64000} className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                  value={subtitleTranslations[secondaryLanguage] || ""}
+                  onChange={event => setSubtitleTranslations(prev => ({ ...prev, [secondaryLanguage]: event.target.value }))} />
+                <p className="text-xs text-white/60 mt-1">{t("Se lasci vuoto, viene mostrato il sottotitolo inglese.", "Leave blank to display the English subtitle.")}</p>
                 <label className="block text-sm text-white/70 mb-1" htmlFor="artwork-secondary-description">
                   {t("Descrizione lunga", "Long description")} — {languages[secondaryLanguage] || secondaryLanguage.toUpperCase()} ({secondaryLanguage.toUpperCase()})
                 </label>
