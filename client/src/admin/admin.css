@@ -760,7 +760,12 @@
 }
 @media(max-width:740px) {
   .desk-top { gap:3px; padding:8px 12px; min-height:60px; }
-  .desk-top .visit { display:none; }
+  .desk-top { flex-wrap:wrap; }
+  .desk-top .visit { display:inline-flex; align-items:center; flex:0 0 auto; min-height:44px; padding:6px 10px; white-space:nowrap; border:1px solid #f5f0e640; border-radius:4px; color:inherit; }
+  .desk-top .visit:focus-visible { outline:2px solid #efae87; outline-offset:2px; }
+  .desk-top > button,.desk-top > div { flex:0 0 auto; }
+  .desk-top > div { display:flex; }
+  .admin-shell .desk-top button { min-height:44px; min-width:36px; }
   .desk-grid nav { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
   .desk-grid nav a,.desk-grid nav a:nth-last-child(2) { flex-direction:column; font-size:.82rem; padding:6px 2px; }
   .desk-metrics { gap:10px; }
@@ -960,4 +965,11 @@
   .artwork-editor-scroll { scroll-padding-top:64px; }
   .artwork-editor-header h2 { font-size:24px; }
   .artwork-editor-photo-header > label { flex:none; }
+}
+
+/* Keep the public shop link and all admin actions visible in portrait. */
+@media(max-width:480px) {
+  .desk-top { column-gap:4px; row-gap:6px; }
+  .desk-top .wordmark { flex:1 0 100%; margin-right:0; max-width:100%; align-items:flex-start; }
+  .desk-top .visit { margin-right:auto; font-size:14px; }
 }
