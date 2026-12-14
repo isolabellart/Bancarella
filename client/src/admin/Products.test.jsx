@@ -61,4 +61,24 @@ describe("Products reorder status overlay", () => {
     expect(badge).toHaveClass("z-10");
     expect(overlayLabel.parentElement).toHaveClass("z-0");
   });
+  it("searches all pages through the admin endpoint and clears the filter", async () => {
+    const original = mocks.apiGet.getMockImplementation();
+    mocks.apiGet.mockImplementation(async path => {
+      if (path === "/admin/products?page=1&pageSize=24&search=Hidden%20work") {
+        return { data: { items: [{ id: "hidden", title: "Hidden work", hidden: true, imageCount: 0 }],
+          page: 1, totalPages: 1, total: 1 } };
+      }
+      return original(path);
+    });
+    render(<Products />);
+    await screen.findByText("Available painting");
+    fireEvent.click(screen.getByRole("button", { name: "Search artworks" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Artwork title" }), { target: { value: "Hidden work" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search", exact: true }));
+    await screen.findByText("Hidden work");
+    expect(screen.getByRole("button", { name: "Reorder" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await screen.findByText("Available painting");
+    expect(screen.getByRole("button", { name: "Reorder" })).toBeEnabled();
+  });
 });
