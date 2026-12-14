@@ -701,6 +701,7 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
   const [formMessage, setFormMessage] = useState("");
   const [formError, setFormError] = useState("");
   const [previewOnMobile, setPreviewOnMobile] = useState(false);
+  const shippingDetails = useRef(null);
   const bilingual = !!secondaryLanguage && secondaryLanguage !== "en";
 
   const isNew = !initial.id;
@@ -838,9 +839,11 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
   async function save() {
     setFormMessage("");
     setFormError("");
-    const { hasErrors } = validate();
+    const { hasErrors, errors } = validate();
     const imagePayload = sanitizeImagePayload(images);
     if (hasErrors || imagePayload.length === 0) {
+      setPreviewOnMobile(false);
+      if (Object.keys(errors.override).length && shippingDetails.current) shippingDetails.current.open = true;
       if (!imagePayload.length) {
         setFormErrors((prev) => ({ ...prev, images: t("Aggiungi almeno una foto.", "Add at least one photo.") }));
       }
@@ -889,27 +892,21 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
   }
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal="true">
+    <div className="artwork-editor-overlay" role="dialog" aria-modal="true" aria-labelledby="artwork-editor-heading">
       {/* backdrop */}
-      <div className="fixed inset-0 bg-black/60 z-0" onClick={onClose} />
+      <div className="artwork-editor-backdrop" onClick={onClose} />
       {/* container */}
-      <div className="relative z-10 flex min-h-full items-start justify-center p-4 sm:p-6">
+      <div className="artwork-editor-container">
         {/* card */}
-        <div className="relative w-full max-w-[1500px] mx-auto rounded-3xl bg-slate-900 ring-1 ring-white/10 p-6 max-h-[90vh] overflow-y-auto">
-          <button
-            type="button"
-            className="absolute top-4 right-4 p-2 rounded-full text-white/70 hover:text-white hover:bg-white/10 focus:outline-hidden focus:ring-2 focus:ring-indigo-400"
-            onClick={onClose}
-            aria-label={t("Chiudi modale", "Close modal")}
-          >
-            <span aria-hidden="true">{"\u00D7"}</span>
-          </button>
-          <div className="text-lg font-semibold mb-1">
-            {isNew ? t("Aggiungi prodotto", "Add product") : t("Modifica prodotto", "Edit product")}
-          </div>
-          <p className="text-white/80 mb-4">
-            {t("Compila i campi. Foto: massimo 5.", "Fill in the fields. Photos: up to 5.")}
-          </p>
+        <div className="artwork-editor-dialog">
+          <header className="artwork-editor-header">
+            <div className="artwork-editor-heading">
+              <span className="artwork-editor-kicker">{t("Catalogo / Atelier", "Catalogue / Atelier")}</span>
+              <h2 id="artwork-editor-heading">{isNew ? t("Aggiungi prodotto", "Add product") : t("Modifica prodotto", "Edit product")}</h2>
+            </div>
+            <button type="button" className="artwork-editor-close" onClick={onClose} aria-label={t("Chiudi modale", "Close modal")}>×</button>
+          </header>
+          <div className="artwork-editor-scroll">
           {formError ? (
             <div className="mb-3 rounded-2xl bg-rose-950/40 ring-1 ring-rose-400/40 text-sm text-rose-100 p-3">
               {formError}
@@ -921,10 +918,13 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
             </div>
           ) : null}
 
-          <button type="button" className="artwork-draft-mobile-toggle desk-secondary mb-4" aria-pressed={previewOnMobile}
+          <button type="button" className="artwork-draft-mobile-toggle desk-secondary" aria-pressed={previewOnMobile}
             onClick={() => setPreviewOnMobile(!previewOnMobile)}>{previewOnMobile ? t("Torna ai campi", "Back to editing") : t("Mostra anteprima", "Show preview")}</button>
           <div className={"artwork-editor-workspace" + (previewOnMobile ? " showing-preview" : "")}>
-          <div className="artwork-editor-fields grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="artwork-editor-fields">
+            <section className="artwork-editor-section artwork-editor-copy">
+              <h3>{t("Opera e testi", "Artwork and text")}</h3>
+              <div className="artwork-editor-section-grid">
             <div>
               <label className="block text-sm text-white/70 mb-1">{t("Titolo", "Title")}</label>
               <input
@@ -941,6 +941,188 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
               ) : null}
             </div>
 
+            <div className="md:col-span-2">
+              <label className="block text-sm text-white/70 mb-1">
+                {bilingual ? t("Sottotitolo — English (EN)", "Subtitle — English (EN)") : t("Sottotitolo", "Subtitle")}
+              </label>
+              <input
+                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                aria-label={bilingual ? t("Sottotitolo inglese", "English subtitle") : t("Sottotitolo", "Subtitle")}
+                value={subtitle}
+                onChange={(e) => setSubtitle(e.target.value)}
+                placeholder={t("Breve frase di anteprima", "Short preview sentence")}
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-sm text-white/70 mb-1">
+                {bilingual ? t("Descrizione lunga — English (EN)", "Long description — English (EN)") : t("Descrizione lunga", "Long description")}
+              </label>
+              <textarea
+                rows={5}
+                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                aria-label={bilingual ? t("Descrizione inglese", "English description") : t("Descrizione lunga", "Long description")}
+                value={longDescription}
+                onChange={(e) => setLongDescription(e.target.value)}
+                placeholder={t("Dettagli completi del prodotto", "Full details about the product")}
+              />
+            </div>
+
+            {bilingual && (
+              <div className="md:col-span-2">
+                <label className="block text-sm text-white/70 mb-1" htmlFor="artwork-secondary-subtitle">
+                  {t("Sottotitolo", "Subtitle")} — {languages[secondaryLanguage] || secondaryLanguage.toUpperCase()} ({secondaryLanguage.toUpperCase()})
+                </label>
+                <input id="artwork-secondary-subtitle" maxLength={64000} className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                  value={subtitleTranslations[secondaryLanguage] || ""}
+                  onChange={event => setSubtitleTranslations(prev => ({ ...prev, [secondaryLanguage]: event.target.value }))} />
+                <p className="text-xs text-white/60 mt-1">{t("Se lasci vuoto, viene mostrato il sottotitolo inglese.", "Leave blank to display the English subtitle.")}</p>
+                <label className="block text-sm text-white/70 mb-1" htmlFor="artwork-secondary-description">
+                  {t("Descrizione lunga", "Long description")} — {languages[secondaryLanguage] || secondaryLanguage.toUpperCase()} ({secondaryLanguage.toUpperCase()})
+                </label>
+                <textarea id="artwork-secondary-description" rows={5} maxLength={64000}
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                  value={translations[secondaryLanguage] || ""}
+                  onChange={event => setTranslations(prev => ({ ...prev, [secondaryLanguage]: event.target.value }))}
+                />
+                <p className="text-xs text-white/60 mt-1">{t("Se lasci vuoto, viene mostrata la descrizione inglese.", "Leave blank to display the English description.")}</p>
+              </div>
+            )}
+
+              </div>
+            </section>
+            <section className="artwork-editor-section ">
+              <h3>{t("Immagini", "Images")}</h3>
+              <div className="artwork-editor-section-grid">
+            {/* Foto */}
+            <div className="md:col-span-2">
+              <div className="flex items-end justify-between mb-2">
+                <div>
+                  <div className="text-sm text-white/70">
+                    {t("Foto", "Photos")} ({images.length}/{maxPhotos})
+                  </div>
+                  <div className="text-xs text-white/60">
+                    {t("Seleziona l'immagine principale tra le miniature.", "Select the main image from the thumbnails.")}
+                  </div>
+                </div>
+                <label className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10 cursor-pointer">
+                  {t("+ Aggiungi foto", "+ Add photos")}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={addFiles}
+                  />
+                </label>
+              </div>
+              {formErrors.images ? (
+                <div className="text-xs text-amber-300 mb-2">{formErrors.images}</div>
+              ) : null}
+
+              {images.length === 0 ? (
+                <div className="h-40 grid place-items-center rounded-2xl bg-slate-950 ring-1 ring-white/10 text-white/40">
+                  {t("Nessuna foto", "No photos yet")}
+                </div>
+              ) : (
+                <div className="artwork-editor-photo-grid">
+                  {images.map((src, i) => (
+                    <div
+                      key={i}
+                      className={`relative rounded-2xl overflow-hidden ring-2 ${
+                        i === mainImageIndex ? "ring-indigo-400" : "ring-white/10"
+                      }`}
+                    >
+                      <img src={thumbs[i] || src} className="artwork-editor-thumbnail" alt={t("Foto opera", "Artwork photo") + " " + (i + 1)} />
+                      <div className="artwork-editor-photo-actions">
+                        <button
+                          className={`px-2 py-1 rounded-lg text-xs ${
+                            i === mainImageIndex
+                              ? "bg-indigo-500"
+                              : "bg-slate-900 ring-1 ring-white/20"
+                          }`}
+                          onClick={() => setMainImageIndex(i)}
+                          title={t("Imposta come principale", "Set as main image")}
+                        >
+                          {i === mainImageIndex ? t("Principale", "Main") : t("Imposta principale", "Set main")}
+                        </button>
+                        <button
+                          className="px-2 py-1 rounded-lg text-xs bg-slate-900 ring-1 ring-white/20"
+                          onClick={() => removeImage(i)}
+                        >
+                          {t("Elimina", "Delete")}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+              </div>
+            </section>
+            <section className="artwork-editor-section artwork-editor-measurements">
+              <h3>{t("Dimensioni", "Dimensions")}</h3>
+              <div className="artwork-editor-section-grid">
+            {/* Dimensioni */}
+            <div className="md:col-span-2">
+              <label className="inline-flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={showDimensions}
+                  onChange={(e) => setShowDimensions(e.target.checked)}
+                />
+                <span>{t("Mostra le dimensioni nella pagina prodotto", "Show dimensions on product page")}</span>
+              </label>
+              <div className="text-xs text-white/60 mt-1">
+                {t(
+                  "Disattiva se le misure non servono o vuoi nasconderle.",
+                  "Disable if measurements are irrelevant or you want to hide them."
+                )}
+              </div>
+            </div>
+            <div>
+              <label className="block text-sm text-white/70 mb-1">{t("Larghezza (cm)", "Width (cm)")}</label>
+              <input
+                type="number"
+                min={0}
+                step="1"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                value={widthCm}
+                onChange={(e) => setWidthCm(e.target.value)}
+                placeholder={t("Es. 40", "e.g. 40")}
+              />
+            </div>
+            <div>
+              <label className="block text-sm text-white/70 mb-1">{t("Altezza (cm)", "Height (cm)")}</label>
+              <input
+                type="number"
+                min={0}
+                step="1"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                value={heightCm}
+                onChange={(e) => setHeightCm(e.target.value)}
+                placeholder={t("Es. 30", "e.g. 30")}
+              />
+            </div>
+            <div>
+              <label className="block text-sm text-white/70 mb-1">{t("Profondità (cm)", "Depth (cm)")}</label>
+              <input
+                type="number"
+                min={0}
+                step="1"
+                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                value={depthCm}
+                onChange={(e) => setDepthCm(e.target.value)}
+                placeholder={t("Es. 2", "e.g. 2")}
+              />
+            </div>
+
+              </div>
+            </section>
+            <section className="artwork-editor-section ">
+              <h3>{t("Vendita e visibilità", "Sale and visibility")}</h3>
+              <div className="artwork-editor-section-grid">
             <div>
               <label className="block text-sm text-white/70 mb-1">{t("Prezzo (sats)", "Price (sats)")}</label>
               <input
@@ -999,175 +1181,55 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
               </div>
             </div>
 
+            {/* Stato dell'opera */}
             <div className="md:col-span-2">
               <label className="block text-sm text-white/70 mb-1">
-                {bilingual ? t("Sottotitolo — English (EN)", "Subtitle — English (EN)") : t("Sottotitolo", "Subtitle")}
+                {t("Stato dell'opera", "Artwork status")}
               </label>
-              <input
+              <select
                 className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                aria-label={bilingual ? t("Sottotitolo inglese", "English subtitle") : t("Sottotitolo", "Subtitle")}
-                value={subtitle}
-                onChange={(e) => setSubtitle(e.target.value)}
-                placeholder={t("Breve frase di anteprima", "Short preview sentence")}
-              />
+                value={artworkStatus}
+                onChange={(e) => setArtworkStatus(e.target.value)}
+              >
+                <option value="for_sale">FOR SALE</option>
+                <option value="sold">SOLD</option>
+                <option value="gifted">GIFTED</option>
+                <option value="personal_collection">PERSONAL COLLECTION</option>
+                <option value="unclassified">UNCLASSIFIED</option>
+              </select>
             </div>
 
-            <div className="md:col-span-2">
-              <label className="block text-sm text-white/70 mb-1">
-                {bilingual ? t("Descrizione lunga — English (EN)", "Long description — English (EN)") : t("Descrizione lunga", "Long description")}
-              </label>
-              <textarea
-                rows={5}
-                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                aria-label={bilingual ? t("Descrizione inglese", "English description") : t("Descrizione lunga", "Long description")}
-                value={longDescription}
-                onChange={(e) => setLongDescription(e.target.value)}
-                placeholder={t("Dettagli completi del prodotto", "Full details about the product")}
-              />
-            </div>
-
-            {bilingual && (
-              <div className="md:col-span-2">
-                <label className="block text-sm text-white/70 mb-1" htmlFor="artwork-secondary-subtitle">
-                  {t("Sottotitolo", "Subtitle")} — {languages[secondaryLanguage] || secondaryLanguage.toUpperCase()} ({secondaryLanguage.toUpperCase()})
-                </label>
-                <input id="artwork-secondary-subtitle" maxLength={64000} className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                  value={subtitleTranslations[secondaryLanguage] || ""}
-                  onChange={event => setSubtitleTranslations(prev => ({ ...prev, [secondaryLanguage]: event.target.value }))} />
-                <p className="text-xs text-white/60 mt-1">{t("Se lasci vuoto, viene mostrato il sottotitolo inglese.", "Leave blank to display the English subtitle.")}</p>
-                <label className="block text-sm text-white/70 mb-1" htmlFor="artwork-secondary-description">
-                  {t("Descrizione lunga", "Long description")} — {languages[secondaryLanguage] || secondaryLanguage.toUpperCase()} ({secondaryLanguage.toUpperCase()})
-                </label>
-                <textarea id="artwork-secondary-description" rows={5} maxLength={64000}
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                  value={translations[secondaryLanguage] || ""}
-                  onChange={event => setTranslations(prev => ({ ...prev, [secondaryLanguage]: event.target.value }))}
-                />
-                <p className="text-xs text-white/60 mt-1">{t("Se lasci vuoto, viene mostrata la descrizione inglese.", "Leave blank to display the English description.")}</p>
-              </div>
-            )}
-
-            {/* Foto */}
-            <div className="md:col-span-2">
-              <div className="flex items-end justify-between mb-2">
-                <div>
-                  <div className="text-sm text-white/70">
-                    {t("Foto", "Photos")} ({images.length}/{maxPhotos})
-                  </div>
-                  <div className="text-xs text-white/60">
-                    {t("Seleziona l'immagine principale tra le miniature.", "Select the main image from the thumbnails.")}
-                  </div>
-                </div>
-                <label className="px-3 py-2 rounded-xl bg-slate-800 ring-1 ring-white/10 cursor-pointer">
-                  {t("+ Aggiungi foto", "+ Add photos")}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    className="hidden"
-                    onChange={addFiles}
-                  />
-                </label>
-              </div>
-              {formErrors.images ? (
-                <div className="text-xs text-amber-300 mb-2">{formErrors.images}</div>
-              ) : null}
-
-              {images.length === 0 ? (
-                <div className="h-40 grid place-items-center rounded-2xl bg-slate-950 ring-1 ring-white/10 text-white/40">
-                  {t("Nessuna foto", "No photos yet")}
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                  {images.map((src, i) => (
-                    <div
-                      key={i}
-                      className={`relative rounded-2xl overflow-hidden ring-2 ${
-                        i === mainImageIndex ? "ring-indigo-400" : "ring-white/10"
-                      }`}
-                    >
-                      <img src={thumbs[i] || src} className="w-full h-40 object-cover" />
-                      <div className="absolute inset-x-0 bottom-0 p-2 flex gap-2 justify-between bg-gradient-to-t from-black/60 to-transparent">
-                        <button
-                          className={`px-2 py-1 rounded-lg text-xs ${
-                            i === mainImageIndex
-                              ? "bg-indigo-500"
-                              : "bg-slate-900 ring-1 ring-white/20"
-                          }`}
-                          onClick={() => setMainImageIndex(i)}
-                          title={t("Imposta come principale", "Set as main image")}
-                        >
-                          {i === mainImageIndex ? t("Principale", "Main") : t("Imposta principale", "Set main")}
-                        </button>
-                        <button
-                          className="px-2 py-1 rounded-lg text-xs bg-slate-900 ring-1 ring-white/20"
-                          onClick={() => removeImage(i)}
-                        >
-                          {t("Elimina", "Delete")}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Dimensioni */}
+            {/* Disponibilità */}
             <div className="md:col-span-2">
               <label className="inline-flex items-center gap-2">
                 <input
                   type="checkbox"
-                  checked={showDimensions}
-                  onChange={(e) => setShowDimensions(e.target.checked)}
+                  checked={available}
+                  onChange={(e) => setAvailable(e.target.checked)}
                 />
-                <span>{t("Mostra le dimensioni nella pagina prodotto", "Show dimensions on product page")}</span>
+                <span>{t("Disponibile", "Available")}</span>
               </label>
-              <div className="text-xs text-white/60 mt-1">
-                {t(
-                  "Disattiva se le misure non servono o vuoi nasconderle.",
-                  "Disable if measurements are irrelevant or you want to hide them."
-                )}
+            </div>
+            <div className="md:col-span-2">
+              <label className="inline-flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={hidden}
+                  onChange={(e) => setHidden(e.target.checked)}
+                />
+                <span>{t("Nascondi dal sito (non visibile al pubblico)", "Hide from site (not visible publicly)")}</span>
+              </label>
+            </div>
               </div>
-            </div>
-            <div>
-              <label className="block text-sm text-white/70 mb-1">{t("Larghezza (cm)", "Width (cm)")}</label>
-              <input
-                type="number"
-                min={0}
-                step="1"
-                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                value={widthCm}
-                onChange={(e) => setWidthCm(e.target.value)}
-                placeholder={t("Es. 40", "e.g. 40")}
-              />
-            </div>
-            <div>
-              <label className="block text-sm text-white/70 mb-1">{t("Altezza (cm)", "Height (cm)")}</label>
-              <input
-                type="number"
-                min={0}
-                step="1"
-                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                value={heightCm}
-                onChange={(e) => setHeightCm(e.target.value)}
-                placeholder={t("Es. 30", "e.g. 30")}
-              />
-            </div>
-            <div>
-              <label className="block text-sm text-white/70 mb-1">{t("Profondità (cm)", "Depth (cm)")}</label>
-              <input
-                type="number"
-                min={0}
-                step="1"
-                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                value={depthCm}
-                onChange={(e) => setDepthCm(e.target.value)}
-                placeholder={t("Es. 2", "e.g. 2")}
-              />
-            </div>
-
+            </section>
             {/* Spedizione sats */}
-            <div className="md:col-span-2 space-y-3 rounded-2xl bg-slate-900 ring-1 ring-white/10 p-3">
+            <details ref={shippingDetails} className="artwork-editor-shipping">
+              <summary>
+                <span>{t("Spedizione", "Shipping")}</span>
+                <span className="artwork-shipping-count">{Object.keys(zoneOverrides || {}).length > 0
+                  ? t("Tariffe personalizzate", "Custom rates") : t("Tariffe predefinite", "Default rates")}</span>
+              </summary>
+              <div className="artwork-shipping-body space-y-3">
               <div className="text-sm text-white/70">
                 {t(
                   "I prezzi di spedizione arrivano dalle impostazioni (domestico/continenti/override). Lascia vuoto per usare il preset oppure inserisci un valore per sovrascrivere questo prodotto.",
@@ -1233,53 +1295,17 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
                   })}
                 </div>
               )}
-            </div>
+              </div>
+            </details>
 
-            {/* Stato dell'opera */}
-            <div className="md:col-span-2">
-              <label className="block text-sm text-white/70 mb-1">
-                {t("Stato dell'opera", "Artwork status")}
-              </label>
-              <select
-                className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
-                value={artworkStatus}
-                onChange={(e) => setArtworkStatus(e.target.value)}
-              >
-                <option value="for_sale">FOR SALE</option>
-                <option value="sold">SOLD</option>
-                <option value="gifted">GIFTED</option>
-                <option value="personal_collection">PERSONAL COLLECTION</option>
-                <option value="unclassified">UNCLASSIFIED</option>
-              </select>
-            </div>
 
-            {/* Disponibilità */}
-            <div className="md:col-span-2">
-              <label className="inline-flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={available}
-                  onChange={(e) => setAvailable(e.target.checked)}
-                />
-                <span>{t("Disponibile", "Available")}</span>
-              </label>
-            </div>
-            <div className="md:col-span-2">
-              <label className="inline-flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={hidden}
-                  onChange={(e) => setHidden(e.target.checked)}
-                />
-                <span>{t("Nascondi dal sito (non visibile al pubblico)", "Hide from site (not visible publicly)")}</span>
-              </label>
-            </div>
           </div>
           <ArtworkDraftPreview product={{ title, subtitle, longDescription, descriptionTranslations: translations,
             subtitleTranslations, priceSats, artworkStatus, available, hidden, widthCm, heightCm, depthCm, showDimensions }}
             image={thumbs[mainImageIndex] || ""} secondaryLanguage={secondaryLanguage} settings={previewSettings} />
           </div>
-          <div className="mt-5 flex flex-wrap justify-end gap-3">
+          </div>
+          <footer className="artwork-editor-footer">
             <button
               className="px-4 py-3 rounded-2xl bg-slate-800 ring-1 ring-white/10"
               onClick={onClose}
@@ -1287,12 +1313,13 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
               {t("Annulla", "Cancel")}
             </button>
             <AsyncButton
+              className="artwork-editor-save"
               onClick={save}
               busyText={isNew ? t("Aggiungo...", "Adding...") : t("Salvo...", "Saving...")}
             >
               {isNew ? t("Aggiungi", "Add") : t("Salva", "Save")}
             </AsyncButton>
-          </div>
+          </footer>
         </div>
       </div>
     </div>
