@@ -15,6 +15,8 @@ const DB_PATH = ENV_DB_FILE
   : path.join(__dirname, "shop.db");
 const db = new Database(DB_PATH);
 db.pragma("foreign_keys = ON");
+const searchKey = value => String(value ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+db.function("artwork_search_key", { deterministic: true }, searchKey);
 
 export const DEFAULT_TEASER_HASHTAGS = "#shop #lightning #bitcoin";
 
@@ -165,6 +167,7 @@ const ARTWORK_STATUSES = new Set([
 // Migrations
 addColumnIfMissing("products", "subtitle TEXT DEFAULT ''");
 addColumnIfMissing("products", "longDescription TEXT DEFAULT ''");
+addColumnIfMissing("products", "descriptionTranslations TEXT NOT NULL DEFAULT '{}'");
 addColumnIfMissing("products", "mainImageIndex INTEGER DEFAULT 0");
 addColumnIfMissing("products", "widthCm INTEGER DEFAULT NULL");
 addColumnIfMissing("products", "heightCm INTEGER DEFAULT NULL");
@@ -1059,6 +1062,20 @@ export function allocateNextXpubIndex() {
   return allocateNextXpubIndexTx();
 }
 
+// English stays in the existing description fields; other locales are explicit.
+export function validDescriptionTranslations(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value) &&
+    Object.keys(value).length <= 30 && Object.entries(value).every(([lang, text]) =>
+      /^[a-z]{2}$/.test(lang) && lang !== "en" && typeof text === "string" && text.length <= 64000);
+}
+function descriptionTranslations(value) {
+  if (typeof value === "string") {
+    try { value = JSON.parse(value); } catch { return {}; }
+  }
+  if (!validDescriptionTranslations(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter(([, text]) => text.trim()));
+}
+
 export const Products = {
   publicIndex() {
     return db.prepare("SELECT id, title FROM products WHERE hidden=0 ORDER BY displayOrder DESC, createdAt DESC").all();
@@ -1077,8 +1094,9 @@ export const Products = {
     return rows.map((row) => normalizeProductRow(row, { includeImages }));
   },
 
-  count() {
-    const row = db.prepare(`SELECT COUNT(*) AS cnt FROM products`).get();
+  count({ search = "" } = {}) {
+    const row = db.prepare(`SELECT COUNT(*) AS cnt FROM products
+      WHERE instr(artwork_search_key(title), ?) > 0`).get(searchKey(search));
     return Number(row?.cnt || 0);
   },
 
@@ -1106,14 +1124,15 @@ export const Products = {
     return rows.map((row) => normalizeProductRow(row, { includeImages }));
   },
 
-  pageForAdmin({ offset = 0, limit = 24 } = {}) {
+  pageForAdmin({ offset = 0, limit = 24, search = "" } = {}) {
     const rows = db
       .prepare(`
         SELECT * FROM products
+        WHERE instr(artwork_search_key(title), ?) > 0
         ORDER BY displayOrder DESC, createdAt DESC
         LIMIT ? OFFSET ?
       `)
-      .all(limit, offset);
+      .all(searchKey(search), limit, offset);
     return rows.map((row) => normalizeProductRow(row, { includeImages: false }));
   },
 
@@ -1225,6 +1244,7 @@ export const Products = {
     subtitle,
     description,
     longDescription,
+    descriptionTranslations: translations = {},
     priceSats,
     images,
     mainImageIndex = 0,
@@ -1252,9 +1272,9 @@ export const Products = {
     db.prepare(
       `INSERT INTO products
        (id, title, description, priceSats, images, available, hidden, createdAt, displayOrder,
-        subtitle, longDescription, mainImageIndex, widthCm, heightCm, depthCm, showDimensions,
+        subtitle, longDescription, descriptionTranslations, mainImageIndex, widthCm, heightCm, depthCm, showDimensions,
         shippingZoneOverrides, imageVersion, imageCount, isUnique, quantityAvailable, lastSoldAt, artworkStatus)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       title,
@@ -1267,6 +1287,7 @@ export const Products = {
       displayOrder,
       subtitle ?? "",
       (longDescription ?? description ?? ""),
+      JSON.stringify(descriptionTranslations(translations)),
       safeMainIdx,
       numOrNull(widthCm),
       numOrNull(heightCm),
@@ -1343,7 +1364,7 @@ export const Products = {
     db.prepare(
       `UPDATE products
          SET title=?, description=?, priceSats=?, images=?, available=?, hidden=?,
-             subtitle=?, longDescription=?, mainImageIndex=?,
+             subtitle=?, longDescription=?, descriptionTranslations=?, mainImageIndex=?,
              widthCm=?, heightCm=?, depthCm=?, showDimensions=?,
              shippingZoneOverrides=?, isUnique=?, quantityAvailable=?, lastSoldAt=?, artworkStatus=?
        WHERE id=?`
@@ -1356,6 +1377,7 @@ export const Products = {
       (patch.hidden ?? cur.hidden) ? 1 : 0,
       patch.subtitle ?? cur.subtitle ?? "",
       (patch.longDescription ?? cur.longDescription ?? cur.description ?? ""),
+      JSON.stringify(descriptionTranslations(patch.descriptionTranslations ?? cur.descriptionTranslations)),
       safeMainIdx,
       numOrNull(patch.widthCm ?? cur.widthCm),
       numOrNull(patch.heightCm ?? cur.heightCm),
@@ -1481,6 +1503,7 @@ function normalizeProductRow(row, { includeImages = false } = {}) {
     displayOrder: Number(row.displayOrder || 0),
     subtitle: row.subtitle || "",
     longDescription: row.longDescription || row.description || "",
+    descriptionTranslations: descriptionTranslations(row.descriptionTranslations),
     mainImageIndex: Number.isInteger(row.mainImageIndex) ? row.mainImageIndex : 0,
     widthCm: row.widthCm ?? null,
     heightCm: row.heightCm ?? null,
