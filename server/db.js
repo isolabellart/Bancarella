@@ -168,6 +168,7 @@ const ARTWORK_STATUSES = new Set([
 addColumnIfMissing("products", "subtitle TEXT DEFAULT ''");
 addColumnIfMissing("products", "longDescription TEXT DEFAULT ''");
 addColumnIfMissing("products", "descriptionTranslations TEXT NOT NULL DEFAULT '{}'");
+addColumnIfMissing("products", "subtitleTranslations TEXT NOT NULL DEFAULT '{}'");
 addColumnIfMissing("products", "mainImageIndex INTEGER DEFAULT 0");
 addColumnIfMissing("products", "widthCm INTEGER DEFAULT NULL");
 addColumnIfMissing("products", "heightCm INTEGER DEFAULT NULL");
@@ -1176,6 +1177,8 @@ export const Products = {
       textHash.update(String(n.description || ""));
       textHash.update("\x1f");
       textHash.update(String(n.longDescription || ""));
+      textHash.update("\x1f");
+      textHash.update(JSON.stringify(n.subtitleTranslations));
       const textTag = textHash.digest("hex");
       const overrideTag = Array.isArray(n.shippingZoneOverrides)
         ? n.shippingZoneOverrides.map((ov) => `${ov.id}:${ov.priceSats}`).join(",")
@@ -1186,6 +1189,7 @@ export const Products = {
         id: n.id,
         title: n.title,
         subtitle: n.subtitle,
+        subtitleTranslations: n.subtitleTranslations,
         ...(n.artworkStatus === "for_sale" ? { priceSats: n.priceSats } : {}),
         artworkStatus: n.artworkStatus,
         isUnique: !!n.isUnique,
@@ -1245,6 +1249,7 @@ export const Products = {
     description,
     longDescription,
     descriptionTranslations: translations = {},
+    subtitleTranslations: subtitles = {},
     priceSats,
     images,
     mainImageIndex = 0,
@@ -1272,9 +1277,9 @@ export const Products = {
     db.prepare(
       `INSERT INTO products
        (id, title, description, priceSats, images, available, hidden, createdAt, displayOrder,
-        subtitle, longDescription, descriptionTranslations, mainImageIndex, widthCm, heightCm, depthCm, showDimensions,
+        subtitle, longDescription, descriptionTranslations, subtitleTranslations, mainImageIndex, widthCm, heightCm, depthCm, showDimensions,
         shippingZoneOverrides, imageVersion, imageCount, isUnique, quantityAvailable, lastSoldAt, artworkStatus)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       title,
@@ -1288,6 +1293,7 @@ export const Products = {
       subtitle ?? "",
       (longDescription ?? description ?? ""),
       JSON.stringify(descriptionTranslations(translations)),
+      JSON.stringify(descriptionTranslations(subtitles)),
       safeMainIdx,
       numOrNull(widthCm),
       numOrNull(heightCm),
@@ -1364,7 +1370,7 @@ export const Products = {
     db.prepare(
       `UPDATE products
          SET title=?, description=?, priceSats=?, images=?, available=?, hidden=?,
-             subtitle=?, longDescription=?, descriptionTranslations=?, mainImageIndex=?,
+             subtitle=?, longDescription=?, descriptionTranslations=?, subtitleTranslations=?, mainImageIndex=?,
              widthCm=?, heightCm=?, depthCm=?, showDimensions=?,
              shippingZoneOverrides=?, isUnique=?, quantityAvailable=?, lastSoldAt=?, artworkStatus=?
        WHERE id=?`
@@ -1378,6 +1384,7 @@ export const Products = {
       patch.subtitle ?? cur.subtitle ?? "",
       (patch.longDescription ?? cur.longDescription ?? cur.description ?? ""),
       JSON.stringify(descriptionTranslations(patch.descriptionTranslations ?? cur.descriptionTranslations)),
+      JSON.stringify(descriptionTranslations(patch.subtitleTranslations ?? cur.subtitleTranslations)),
       safeMainIdx,
       numOrNull(patch.widthCm ?? cur.widthCm),
       numOrNull(patch.heightCm ?? cur.heightCm),
@@ -1504,6 +1511,7 @@ function normalizeProductRow(row, { includeImages = false } = {}) {
     subtitle: row.subtitle || "",
     longDescription: row.longDescription || row.description || "",
     descriptionTranslations: descriptionTranslations(row.descriptionTranslations),
+    subtitleTranslations: descriptionTranslations(row.subtitleTranslations),
     mainImageIndex: Number.isInteger(row.mainImageIndex) ? row.mainImageIndex : 0,
     widthCm: row.widthCm ?? null,
     heightCm: row.heightCm ?? null,
