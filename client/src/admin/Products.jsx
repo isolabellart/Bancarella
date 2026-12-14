@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import api from "../services/api.js";
 import { absoluteApiUrl } from "../services/api.js";
 import { compressImageFile } from "../utils/image.js";
 import AsyncButton from "../components/AsyncButton.jsx";
 import { useAdminI18n } from "./i18n.jsx";
+import { languages } from "../store/atelier.js";
 import {
   buildPresetZonesFromSettings,
   makeInitialZoneOverrideState,
@@ -59,6 +60,11 @@ export default function Products({ create = false }) {
   const [pageSize] = useState(24);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [secondaryLanguage, setSecondaryLanguage] = useState(null);
+  const requestId = useRef(0);
   const [teaserEditing, setTeaserEditing] = useState(null);
   const [shippingPresetZones, setShippingPresetZones] = useState([]);
   const [reordering, setReordering] = useState(false);
@@ -88,10 +94,13 @@ export default function Products({ create = false }) {
     return { ...data, thumbs: normalizedThumbs };
   }
 
-  async function refresh(nextPage = page) {
+  async function refresh(nextPage = page, query = search) {
+    const id = ++requestId.current;
     try {
       setLoadingList(true);
-      const r = await api.get(`/admin/products?page=${nextPage}&pageSize=${pageSize}`);
+      const suffix = query ? `&search=${encodeURIComponent(query)}` : "";
+      const r = await api.get(`/admin/products?page=${nextPage}&pageSize=${pageSize}${suffix}`);
+      if (id !== requestId.current) return;
       const data = r.data;
       if (data && Array.isArray(data.items)) {
         setList(data.items);
@@ -108,14 +117,20 @@ export default function Products({ create = false }) {
       }
     } catch (e) {
       // Most common causes in prod: 401 without proper throw, or proxy serving HTML
+      if (id !== requestId.current) return;
       console.warn("Failed to load admin products:", e?.message || e);
       setList([]);
       setPage(1);
       setTotalPages(1);
       setTotal(0);
     } finally {
-      setLoadingList(false);
+      if (id === requestId.current) setLoadingList(false);
     }
+  }
+  function applySearch(value) {
+    const query = value.trim();
+    setSearch(query);
+    refresh(1, query);
   }
   useEffect(() => {
     refresh(1);
@@ -127,6 +142,7 @@ export default function Products({ create = false }) {
     api.get("/admin/settings")
       .then((r) => {
         const data = r.data || {};
+        setSecondaryLanguage(data.atelier?.secondary ?? "it");
         const zones = buildPresetZonesFromSettings(data, t);
         setShippingPresetZones(zones);
       })
@@ -149,6 +165,7 @@ export default function Products({ create = false }) {
       subtitle: "",
       description: "",
       longDescription: "",
+      descriptionTranslations: {},
       priceSats: 0,
       artworkStatus: "for_sale",
       images: [],
@@ -303,15 +320,25 @@ export default function Products({ create = false }) {
           {t("+ Aggiungi prodotto", "+ Add product")}
         </button>
         {!reordering ? (
+          <>
           <AsyncButton
             onClick={beginReorder}
             loading={reorderLoading}
-            disabled={loadingList || reorderLoading || total <= 1}
+            disabled={loadingList || reorderLoading || !!search || total <= 1}
             busyText={t("Carico prodotti…", "Loading products…")}
             className="bg-slate-800 hover:bg-slate-700"
           >
             {t("Riordina", "Reorder")}
           </AsyncButton>
+          <button type="button" className="desk-secondary" aria-label={t("Cerca opere", "Search artworks")}
+            aria-expanded={searchOpen} title={t("Cerca opere", "Search artworks")}
+            onClick={() => {
+              if (searchOpen) { setSearchInput(""); if (search) applySearch(""); }
+              setSearchOpen(!searchOpen);
+            }}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+          </button>
+          </>
         ) : (
           <>
             <AsyncButton
@@ -338,6 +365,17 @@ export default function Products({ create = false }) {
         </div>
       </div>
 
+      {searchOpen && !reordering && (
+        <form className="mb-4 flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); applySearch(searchInput); }}>
+          <input type="search" autoFocus maxLength={200} aria-label={t("Titolo opera", "Artwork title")}
+            placeholder={t("Cerca per titolo…", "Search by title…")}
+            className="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+            value={searchInput} onChange={(event) => setSearchInput(event.target.value)} />
+          <button type="submit" className="desk-secondary">{t("Cerca", "Search")}</button>
+          <button type="button" className="desk-secondary" onClick={() => { setSearchInput(""); applySearch(""); }}>{t("Azzera", "Clear")}</button>
+          {search && <span className="text-sm text-white/60">{t("Azzera la ricerca per riordinare.", "Clear search to reorder.")}</span>}
+        </form>
+      )}
       {reordering && (
         <div className="mb-4 text-sm text-white/70">
           {t(
@@ -350,7 +388,7 @@ export default function Products({ create = false }) {
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
         {(!reordering && !loadingList && totalDisplay === 0) && (
           <div className="p-6 rounded-3xl bg-slate-900 ring-1 ring-white/10 text-white/70">
-            {t('Nessun prodotto. Clicca “Aggiungi prodotto”.', 'No products. Click “Add product”.')}
+            {search ? t("Nessuna opera trovata.", "No artworks found.") : t('Nessun prodotto. Clicca “Aggiungi prodotto”.', 'No products. Click “Add product”.')}
           </div>
         )}
         {reordering && !reorderLoading && totalDisplay === 0 && (
@@ -518,10 +556,10 @@ export default function Products({ create = false }) {
                         {t("Modifica", "Edit")}
                       </button>
                       <AsyncButton onClick={async () => {
-                        const { title, subtitle, description, longDescription, images, priceSats,
+                        const { title, subtitle, description, longDescription, descriptionTranslations, images, priceSats,
                           widthCm, heightCm, depthCm, showDimensions, mainImageIndex } = await fetchProductDetail(p.id);
                         setEditing({ title: title + t(" (copia)", " (copy)"), subtitle, description,
-                          longDescription, images, priceSats, widthCm, heightCm, depthCm, mainImageIndex,
+                          longDescription, descriptionTranslations, images, priceSats, widthCm, heightCm, depthCm, mainImageIndex,
                           showDimensions, hidden:true, available:true, artworkStatus:"for_sale",
                           isUnique:true, quantityAvailable:1 });
                       }}>{t("Duplica","Duplicate")}</AsyncButton>
@@ -589,6 +627,7 @@ export default function Products({ create = false }) {
         <Editor
           initial={editing}
           shippingZones={shippingPresetZones}
+          secondaryLanguage={secondaryLanguage}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -609,7 +648,7 @@ export default function Products({ create = false }) {
   );
 }
 
-function Editor({ initial, shippingZones = [], onClose, onSaved }) {
+function Editor({ initial, shippingZones = [], secondaryLanguage, onClose, onSaved }) {
   const maxPhotos = 5;
   const { t } = useAdminI18n();
 
@@ -626,8 +665,9 @@ function Editor({ initial, shippingZones = [], onClose, onSaved }) {
 
   // breve = "description" (preview legacy); lunga = "longDescription"
   const [longDescription, setLongDescription] = useState(
-    initial.longDescription || ""
+    initial.longDescription || initial.description || ""
   );
+  const [translations, setTranslations] = useState(() => ({ ...initial.descriptionTranslations }));
 
   const [images, setImages] = useState(() => mapInitialImagesForPayload(initial));
   const [thumbs, setThumbs] = useState(() => mapInitialThumbs(initial)); // local previews only
@@ -804,6 +844,7 @@ function Editor({ initial, shippingZones = [], onClose, onSaved }) {
       title: title.trim(),
       subtitle: subtitle.trim(),
       longDescription: longDescription,
+      descriptionTranslations: translations,
       priceSats: Math.floor(Number(priceSats || 0)),
       artworkStatus,
       isUnique: !!isUnique,
@@ -960,16 +1001,31 @@ function Editor({ initial, shippingZones = [], onClose, onSaved }) {
 
             <div className="md:col-span-2">
               <label className="block text-sm text-white/70 mb-1">
-                {t("Descrizione lunga (pagina prodotto)", "Long description (product page)")}
+                {t("Descrizione lunga — English (EN)", "Long description — English (EN)") }
               </label>
               <textarea
                 rows={5}
                 className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                aria-label={t("Descrizione inglese", "English description")}
                 value={longDescription}
                 onChange={(e) => setLongDescription(e.target.value)}
                 placeholder={t("Dettagli completi del prodotto", "Full details about the product")}
               />
             </div>
+
+            {secondaryLanguage && secondaryLanguage !== "en" && (
+              <div className="md:col-span-2">
+                <label className="block text-sm text-white/70 mb-1" htmlFor="artwork-secondary-description">
+                  {t("Descrizione lunga", "Long description")} — {languages[secondaryLanguage] || secondaryLanguage.toUpperCase()} ({secondaryLanguage.toUpperCase()})
+                </label>
+                <textarea id="artwork-secondary-description" rows={5} maxLength={64000}
+                  className="w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
+                  value={translations[secondaryLanguage] || ""}
+                  onChange={event => setTranslations(prev => ({ ...prev, [secondaryLanguage]: event.target.value }))}
+                />
+                <p className="text-xs text-white/60 mt-1">{t("Se lasci vuoto, viene mostrata la descrizione inglese.", "Leave blank to display the English description.")}</p>
+              </div>
+            )}
 
             {/* Foto */}
             <div className="md:col-span-2">
