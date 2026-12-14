@@ -33,6 +33,17 @@ it("only the signed buyer owns a checkout and can decrypt its order notification
   const order=Orders.get(orderId);
   expect(destination(order)).toEqual({key,authenticated:true});
   expect(order.contactNostr).toBe(other);
+  const history=await agent.get("/api/orders/mine").set("Host","shop.test").expect(200);
+  expect(history.body[0].id).toBe(orderId);
+  expect((await request(app).get("/api/orders/mine")).body).toEqual([]);
+  const admin=request.agent(app);
+  await admin.post("/api/admin/login").send({pin:process.env.ADMIN_PIN}).expect(200);
+  const adminList=await admin.get("/api/admin/orders").expect(200);
+  for(const result of [history,adminList]){
+    expect(result.headers["cache-control"]).toContain("no-store");
+    for(const field of ["clientId","lnurlVerifyUrl","boltzRefundPrivKey","xpubIndex"])
+      expect(result.body[0]).not.toHaveProperty(field);
+  }
   const fault=vi.spyOn(Products,"consumeStock").mockImplementationOnce(()=>{throw Error("abort")});
   expect(()=>Orders.markPaidByHash(order.paymentHash)).toThrow("abort");
   fault.mockRestore();
@@ -51,5 +62,6 @@ it("only the signed buyer owns a checkout and can decrypt its order notification
   }
   expect(received).toEqual(["PAID","PREPARATION","SHIPPED"]);
   expect(Orders.markPaidByHash(order.paymentHash).status).toBe("SHIPPED");
+  await admin.post("/api/admin/orders/"+orderId+"/status").send({status:"PAID"}).expect(409);
   expect(Products.get(p.id).quantityAvailable).toBe(2);
 });

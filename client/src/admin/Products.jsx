@@ -739,7 +739,8 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
   }
 
   const [upload, setUpload] = useState("");
-  const [reports,setReports] = useState([]);
+  const [reports,setReports] = useState(() => (initial?.zoom || []).flatMap((info,i) =>
+    info ? [{...info,token:initial.id ? makeKeepToken(i) : "zoom:"+info.id}] : []));
   async function addFiles(e) {
     const files = Array.from(e.target.files || []).slice(0,maxPhotos-images.length);
     e.target.value = "";
@@ -995,7 +996,7 @@ function Editor({ initial, shippingZones = [], secondaryLanguage, previewSetting
               <div role="status" className="text-xs my-2">
                 {upload || "JPEG · PNG · WebP · TIFF · 32 MiB · 80 MP"}
                 {reports.filter(x=>images.includes(x.token)).map(x=><p key={x.token}>
-                  {x.width} × {x.height} · {(x.input/1048576).toFixed(2)} → {(x.bytes/1048576).toFixed(2)} MiB · {x.tileCount} {t("tasselli","tiles")}
+                  {x.width} × {x.height} · {x.input ? (x.input/1048576).toFixed(2)+" → " : ""}{(x.bytes/1048576).toFixed(2)} MiB · {x.tileCount} {t("tasselli","tiles")}
                 </p>)}
               </div>
               {formErrors.images ? (
@@ -1702,4 +1703,3 @@ function toNumOrNull(v) {
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 }
-

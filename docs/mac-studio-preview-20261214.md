@@ -12,7 +12,7 @@ Verificare ricerca anche tra le opere nascoste, anteprima delle modifiche, salva
 
 ## Notifiche
 
-All'avvio Studio esegue un collaudo su WebSocket loopback con chiavi effimere e database in memoria. Verifica le firme e decifra sul lato destinatario, anche dopo un errore della copia mittente. Il comando `node server/studio-smoke.mjs` usa una home temporanea per verificare anche login, upload, isolamento e riavvio. Richiede la porta 8080 libera.
+In Admin → Servizi, scegliere **Prova messaggi privati** per ripetere la verifica. Demo 03 è già predisposta per lo zoom. All'avvio Studio esegue un collaudo su WebSocket loopback con chiavi effimere e database in memoria. Verifica le firme e decifra sul lato destinatario, anche dopo un errore della copia mittente. Il comando `node server/studio-smoke.mjs` usa una home temporanea per verificare anche login, upload, isolamento e riavvio. Richiede la porta 8080 libera.
 
 Fuori da Studio le transizioni PAID, PREPARATION e SHIPPED accodano una sola notifica per ordine e stato. Nessun invio retroattivo. L'account firmato ha precedenza. Un contatto ospite riceve soltanto lo stato. Per un alias ospite configurare esclusivamente domini HTTPS affidabili in NOSTR_DM_NIP05_DOMAINS. La risoluzione viene fissata al checkout e non autentica l'ospite.
 

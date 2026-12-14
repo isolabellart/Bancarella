@@ -34,9 +34,13 @@ async function check(previous) {
       body:binary?body:JSON.stringify(body)
     });
     assert.equal((await post("/api/checkout/create-invoice",{})).status,403);
+    assert.equal((await post("/api/admin/studio-relay",{})).status,401);
     const login=await post("/api/admin/login",{pin});
     assert.equal(login.status,200);
     cookie=login.headers.getSetCookie().map(c=>c.split(";")[0]).join("; ");
+    assert.equal((await (await post("/api/admin/studio-relay",{})).json()).verified,true);
+    const sample=(await (await get("/api/products")).json()).find(p=>p.title==="Demo 03");
+    assert.equal((await (await get("/api/products/"+sample.id+"?images=urls")).json()).zoom[0].height,3600);
     let route=previous;
     if(!route){
       const bytes=await sharp({create:{width:2200,height:1400,channels:3,background:"#865735"}}).jpeg().toBuffer();

@@ -257,16 +257,20 @@ if ((PAYMENT_PROVIDER === "btcpay" || ONCHAIN_PROVIDER === "btcpay") && (!BTCPAY
 const siteOrigin = publicOrigin(process.env.PUBLIC_SITE_ORIGIN, CORS_ORIGIN);
 discoveryPolicy(app, {preview: PREVIEW_MODE || DEV, origin:siteOrigin, catalog:Products.publicIndex});
 app.use(makeCors(CORS_ORIGIN));
-app.use(express.json({
-  limit: "50mb",
+app.use(sessions(SESSION_SECRET));
+const parseJson = limit => express.json({
+  limit,
   verify: (req, res, buf) => {
     if (req.originalUrl?.startsWith("/api/webhooks/")) {
       req.rawBody = buf.toString("utf8");
     }
   }
-})); // room for several base64 photos
-app.use(express.urlencoded({ extended: true, limit: "50mb" })); // harmless; supports form posts
-app.use(sessions(SESSION_SECRET));
+});
+const publicJson = parseJson("1mb");
+const adminJson = parseJson("50mb"); // legacy data URLs, never used for binary photo uploads
+app.use((req,res,next) => (req.session?.admin && req.path.startsWith("/api/admin/") ?
+  adminJson : publicJson)(req,res,next));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 app.use(logger());
 
 // Editorial preview is a private, read-only view, not global PREVIEW_MODE.
@@ -1044,6 +1048,14 @@ function setCacheHeaders(res, etag, hidden) {
   res.setHeader("ETag", etag);
 }
 
+// Data URL labels are editable. Never allow an active document on the store origin.
+function imageHeaders(res, mime) {
+  if (!/^image\/(?:jpe?g|webp|avif|png|gif|tiff|svg\+xml)$/i.test(mime)) return false;
+  res.set({"Content-Type":mime, "X-Content-Type-Options":"nosniff",
+    "Content-Security-Policy":"sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'"});
+  return true;
+}
+
 // Common handler factory
 function imageHandler({ thumb }) {
   return async (req, res) => {
@@ -1087,7 +1099,8 @@ function imageHandler({ thumb }) {
         : decodeDataUrl(src).buf;
 
       setCacheHeaders(res, etag, product.hidden);
-      res.setHeader("Content-Type", mime);
+      if (!imageHeaders(res,thumb && /^image\/svg\+xml$/i.test(mime) ? "image/png" : mime))
+        return res.sendStatus(415);
       res.setHeader("Content-Length", out.length);
       res.end(out);
     } catch (e) {
@@ -1398,7 +1411,7 @@ app.get("/api/public/store-logo", (req, res) => {
     if (!parsed || !parsed.buffer?.length) {
       return res.status(404).end();
     }
-    res.set("Content-Type", parsed.mime || "image/png");
+    if (!imageHeaders(res,parsed.mime)) return res.sendStatus(415);
     res.set("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
     res.set("X-Content-Type-Options", "nosniff");
     res.send(parsed.buffer);
@@ -1416,7 +1429,7 @@ app.get("/api/public/stall-logo", (req, res) => {
     if (!parsed || !parsed.buffer?.length) {
       return res.status(404).end();
     }
-    res.set("Content-Type", parsed.mime || "image/png");
+    if (!imageHeaders(res,parsed.mime)) return res.sendStatus(415);
     res.set("Cache-Control", "public, max-age=86400, immutable");
     res.send(parsed.buffer);
   } catch (err) {
@@ -1503,8 +1516,21 @@ app.get("/api/products/:id/image/:idx.:ext", imageHandler({ thumb: false }));
 app.get("/api/products/:id/thumb/:idx", imageHandler({ thumb: true }));
 app.get("/api/products/:id/thumb/:idx.:ext", imageHandler({ thumb: true }));
 
+// This allowlist covers buyer receipts and the shipping desk. Never serialize the
+// session binding, internal verification links or historical recovery material.
+const orderFields = [
+  "id","createdAt","items","totalSats","shippingSats","subtotalSats","notes","status",
+  "courier","tracking","name","surname","address","city","postalCode","province","country",
+  "contactNostr","contactPhone","contactEmail","contactTelegram","paymentMethod","paymentRequest",
+  "paymentHash","onchainId","onchainSwapId","onchainAddress","onchainAmountSats","onchainBip21",
+  "onchainStatus","onchainProvider","onchainTxid","boltzSwapId","boltzStatus","boltzAddress",
+  "boltzExpectedAmountSats"
+];
+const orderView = row => Object.fromEntries(orderFields.map(key=>[key,row[key]]));
+
 // Buyer order history (per session OR Nostr identity)
 app.get("/api/orders/mine", (req, res) => {
+  res.set("Cache-Control","private, no-store");
   const cid = req.session?.cid || "";
   const npk = req.session?.nostrPubkey || "";
   // If the user is signed in with Nostr, use the nostr-bound clientId,
@@ -1520,11 +1546,11 @@ app.get("/api/orders/mine", (req, res) => {
     const merged = Array.from(map.values()).sort(
       (x, y) => Number(y.createdAt || 0) - Number(x.createdAt || 0)
     );
-    return res.json(merged);
+    return res.json(merged.map(orderView));
   }
   // Fallback: session-only
   if (!cid) return res.json([]);
-  return res.json(Orders.byClientId(cid));
+  return res.json(Orders.byClientId(cid).map(orderView));
 });
 
 // Persisted cart for Nostr-authenticated shoppers
@@ -1577,6 +1603,7 @@ app.get("/api/admin/overview", requireAdmin, (req, res) => {
   res.set("Cache-Control", "no-store").json({
     ...Settings.overview(),
     studio: TEST_MODE || PREVIEW_MODE,
+    studioRelay: app.locals.studioRelay === true,
     services: {
       lightning: Boolean(PAYMENT_PROVIDER),
       onchain: ONCHAIN_ENABLED,
@@ -2003,7 +2030,7 @@ app.get("/api/admin/orders", requireAdmin, (req, res) => {
   try {
     const list = Orders.all() || [];
     list.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
-    res.json(list);
+    res.set("Cache-Control","private, no-store").json(list.map(orderView));
   } catch (e) {
     res.status(500).json({ error: "Failed to load orders" });
   }
@@ -2044,7 +2071,7 @@ app.post("/api/admin/orders/:id/status", requireAdmin, async (req, res) => {
       try { await sendOrderStatusEmail(updated, status); } catch {}
     }
 
-    return res.json(updated);
+    return res.set("Cache-Control","private, no-store").json(orderView(updated));
   } catch (e) {
     return res.status(400).json({ error: String(e?.message || e) });
   }
@@ -2089,28 +2116,28 @@ app.post("/api/admin/products", requireAdmin, checkUploadTokens, (req, res) => {
     return res.status(400).json({ error: "Invalid description translations" });
   }
   const saved = Zoom.settle(() => {
-  const created = Products.create({
-    title,
-    subtitle: subtitle || "",
-    description: description || "",
-    longDescription: longDescription || "",
-    descriptionTranslations,
-    subtitleTranslations,
-    priceSats: Math.floor(priceSats),
-    images,
-    mainImageIndex: Math.max(0, (mainImageIndex|0)),
-    widthCm: widthCm ?? null,
-    heightCm: heightCm ?? null,
-    depthCm: depthCm ?? null,
-    showDimensions: showDimensions !== undefined ? !!showDimensions : true,
-    shippingZoneOverrides: Array.isArray(shippingZoneOverrides) ? shippingZoneOverrides : [],
-    isUnique: isUnique !== undefined ? !!isUnique : undefined,
-    quantityAvailable: quantityAvailable,
-    artworkStatus: artworkStatus
-  });
-  if (available === false) Products.update(created.id, { available: false });
-  if (hidden === true) Products.update(created.id, { hidden: true });
-  return Products.get(created.id);
+    const created = Products.create({
+      title,
+      subtitle: subtitle || "",
+      description: description || "",
+      longDescription: longDescription || "",
+      descriptionTranslations,
+      subtitleTranslations,
+      priceSats: Math.floor(priceSats),
+      images,
+      mainImageIndex: Math.max(0, (mainImageIndex|0)),
+      widthCm: widthCm ?? null,
+      heightCm: heightCm ?? null,
+      depthCm: depthCm ?? null,
+      showDimensions: showDimensions !== undefined ? !!showDimensions : true,
+      shippingZoneOverrides: Array.isArray(shippingZoneOverrides) ? shippingZoneOverrides : [],
+      isUnique: isUnique !== undefined ? !!isUnique : undefined,
+      quantityAvailable: quantityAvailable,
+      artworkStatus: artworkStatus
+    });
+    if (available === false) Products.update(created.id, { available: false });
+    if (hidden === true) Products.update(created.id, { hidden: true });
+    return Products.get(created.id);
   });
   res.json(saved);
 });

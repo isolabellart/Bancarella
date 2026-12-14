@@ -101,5 +101,10 @@ export function zoomStore(db) {
   }
   const valid = token => !!db.prepare("SELECT 1 FROM zoom_sets WHERE id=? AND (expires IS NULL OR expires>?)")
     .get(token.slice(5),Date.now());
-  return {register,resolve,list,settle,valid,thumb:hash=>db.prepare("SELECT thumb FROM zoom_sets WHERE id=?").get(hash)?.thumb};
+  async function stageSample(input) {
+    const bundle=await prepareArtworkBundle(input,tmpdir());
+    try { return commit(bundle).token; }
+    finally { await rm(bundle.directory,{recursive:true,force:true}); }
+  }
+  return {register,resolve,list,settle,valid,stageSample,thumb:hash=>db.prepare("SELECT thumb FROM zoom_sets WHERE id=?").get(hash)?.thumb};
 }

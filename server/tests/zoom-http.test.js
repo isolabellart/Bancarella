@@ -53,3 +53,18 @@ it("publishes only verified derivatives, protects hidden tiles, survives backup 
   expect(source.prepare("SELECT COUNT(*) n FROM zoom_tiles").get().n).toBe(0);
   source.close();
 },30000);
+
+it("isolates legacy SVG and blocks non-image documents on the store origin",async()=>{
+  const {app}=await import("../index.js");
+  const {Settings,Products}=await import("../db.js");
+  const svg="data:image/svg+xml;base64,"+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>').toString("base64");
+  Settings.setAll({logo:svg,logoLight:svg,nostrStallImage:svg});
+  const p=Products.create({title:"SVG",priceSats:2,images:[svg,"data:text/html;base64,SGVsbG8="]});
+  const path="/api/products/"+p.id;
+  for(const url of ["/api/public/store-logo","/api/public/stall-logo",path+"/image/0"]){
+    await request(app).get(url).expect(200).expect("Content-Type",/image\/svg\+xml/)
+      .expect("X-Content-Type-Options","nosniff").expect("Content-Security-Policy",/sandbox/);
+  }
+  await request(app).get(path+"/thumb/0").expect(200).expect("Content-Type",/image\/png/);
+  await request(app).get(path+"/image/1").expect(415);
+});
