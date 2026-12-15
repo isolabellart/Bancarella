@@ -231,7 +231,7 @@ export function registerValuation(app, admin, pricing, run) {
   app.post(path+"/convert",admin,wrap(req => { pricing.batch(req.body); return pricing.catalog(); }));
   app.post(path+"/restore",admin,wrap(req => { pricing.undo(req.body); return pricing.catalog(); }));
   app.get(path+"/shipping",admin,wrap(()=>pricing.shipping.snapshot()));
-  app.get(path+"/shipping/preset",admin,wrap(async req=>{const unit=req.query.unit;if(unit&&unit!=="sats"&&run)await pricing.shippingQuote(unit);return pricing.shipping.preset(unit);}));
+  app.get(path+"/shipping/preset",admin,wrap(async req=>{const unit=req.query.unit;if(run&&(unit?unit!=="sats":pricing.shipping.enabled()))await pricing.shippingQuote(unit);return pricing.shipping.preset(unit);}));
   app.put(path+"/shipping/preset",admin,wrap(async req=>{pricing.shipping.savePreset(req.body);if(run)await pricing.tick();return pricing.shipping.preset();}));
   app.post(path+"/shipping/preset/restore",admin,wrap(async req=>{pricing.shipping.restorePreset(req.body);if(run)await pricing.tick();return pricing.shipping.preset();}));
   app.put(path+"/shipping",admin,wrap(async req=>{pricing.shipping.configure(req.body);if(run)await pricing.tick();return pricing.shipping.snapshot();}));

@@ -177,13 +177,14 @@ export function shippingValuation(db,{clock,cfg,cache,fresh}){
     }
   }
   function guardSettings(input){
-    if(active()&&Object.values(input).some(v=>v!==undefined))throw Error("ACTIVE");
+    if(enabled()&&active()&&Object.values(input).some(v=>v!==undefined))throw Error("ACTIVE");
   }
   function guardProduct(id,list){
     if(list===undefined||!active())return;
     const current=db.prepare("SELECT shippingZoneOverrides FROM products WHERE id=?").get(id);
     if(!current)return;
     const before=overrides(current);
+    if(enabled()&&ownCurrency())check(hash(before)===hash(list),"ACTIVE");
     for(const r of rules.all().filter(r=>r.productId===id)){
       const [,zoneId]=JSON.parse(r.key);
       const old=before.find(o=>o.id===zoneId),next=list.find(o=>o.id===zoneId);
@@ -216,11 +217,12 @@ export function shippingValuation(db,{clock,cfg,cache,fresh}){
   // A candidate currency is fetched only for authenticated configuration or the
   // configured shipping currency. The same source and rounding policy are shared.
   const pending=new Map();
-  async function getQuote(currency,fetchRate){
+  async function getQuote(currency=shippingConfig().currency,fetchRate){
     check(currencies.includes(currency));
     const c=configFor(currency),old=rateCache(currency), own=ownCache(currency);
-    if(shippingFresh(old.latest,c)&&clock()-old.latest.time<c.minutes*60000)return old.latest;
-    if(own.source===c.source&&own.checked&&clock()-own.checked<c.minutes*60000)
+    const interval=Math.min(c.minutes,5)*60000;
+    if(shippingFresh(old.latest,c)&&clock()-old.latest.time<interval)return old.latest;
+    if(own.source===c.source&&own.checked&&clock()>=own.checked&&clock()-own.checked<interval)
       return shippingFresh(old.latest,c)?old.latest:null;
     if(!pending.has(currency)){
       pending.set(currency,(async()=>{
@@ -228,7 +230,7 @@ export function shippingValuation(db,{clock,cfg,cache,fresh}){
           const q=await fetchRate(c,old.latest);
           if(cfg().source!==c.source)return null;
           db.transaction(()=>{
-            if(enabled()&&shippingConfig().currency===currency)reprice(q,c);
+            if(enabled()&&shippingConfig().currency===currency)reprice(q,shippingConfig());
             setMeta.run("shipping_quote_"+currency,JSON.stringify({latest:q,checked:clock(),source:c.source}));
           }).immediate();
           return q;
@@ -243,7 +245,9 @@ export function shippingValuation(db,{clock,cfg,cache,fresh}){
   function presetToken(){
     const zs=zones().map(z=>({...z,priceSats:undefined}));
     const tariffs=rows().map(r=>[r.key,r.identity,r.mode,r.mode==="dynamic"?r.amount:r.priceSats,rule(r.key)?.version||null]);
-    return hash([enabled(),ownCurrency(),zs,tariffs,rawSetting("shippingDomesticCountry","IT")]);
+    const known=new Set(zs.map(z=>z.id));
+    const orphaned=productRows().flatMap(p=>overrides(p).filter(o=>!known.has(o.id)).map(o=>[p.id,o]));
+    return hash([enabled(),ownCurrency(),zs,tariffs,orphaned,cfg().source,cfg().step,rawSetting("shippingDomesticCountry","IT")]);
   }
   const allProducts=()=>productRows().map(p=>({id:p.id,title:p.title}));
   function preset(currency){
@@ -333,10 +337,12 @@ export function shippingValuation(db,{clock,cfg,cache,fresh}){
     for(const r of previous.rules)put.run(r.key,r.productId,r.data);
     setEnabled.run(JSON.stringify(previous.enabled));
     setMeta.run("shipping_currency",JSON.stringify(previous.currency));
+    const c=shippingConfig(),q=rateCache().latest;
+    if(enabled()&&shippingFresh(q,c))reprice(q,c);
     db.prepare("DELETE FROM shipping_preset_backups WHERE id=?").run(id);
   });
   return {enabled,active,snapshot,configure:configure.immediate,batch:batch.immediate,restore:restore.immediate,reprice,guardSettings,guardProduct,guard,checkout,
     preset,savePreset:savePreset.immediate,restorePreset:restorePreset.immediate,getQuote,
     usesShared:()=>shippingConfig().currency===cfg().currency,inheritsCurrency:()=>!ownCurrency(),
-    tickOwn:fetchRate=>enabled()&&! (shippingConfig().currency===cfg().currency)?getQuote(shippingConfig().currency,fetchRate):Promise.resolve()};
+    tickOwn:fetchRate=>enabled()&&shippingConfig().currency!==cfg().currency?getQuote(shippingConfig().currency,fetchRate):Promise.resolve()};
 }

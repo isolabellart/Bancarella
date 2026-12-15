@@ -48,9 +48,11 @@ export default function ShippingValuation({dirty,onSaved}){
   useEffect(()=>{
     if(!changed)return;
     const warn=e=>{e.preventDefault();e.returnValue=""};
+    const guard=e=>{const target=e.target.closest?.(".preference-choices button,.preference-choices a");if(target&&!window.confirm(t("Scartare le modifiche alle spedizioni?","Discard shipping changes?"))){e.preventDefault();e.stopPropagation();}};
     window.addEventListener("beforeunload",warn);
-    return()=>window.removeEventListener("beforeunload",warn);
-  },[changed]);
+    document.addEventListener("click",guard,true);
+    return()=>{window.removeEventListener("beforeunload",warn);document.removeEventListener("click",guard,true)};
+  },[changed,t]);
   if(!state||!draft)return <div className="vp vp-panel"><p role="status">{message||t("Caricamento…","Loading…")}</p><button type="button" onClick={()=>run("load")}>{t("Ricarica","Reload")}</button></div>;
   const {unit,zones,overrides,domesticCountry}=draft;
   const domestic=zones.find(z=>z.id==="domestic")||zones.find(z=>z.countries.length===1&&z.countries[0]===domesticCountry);
@@ -67,7 +69,7 @@ export default function ShippingValuation({dirty,onSaved}){
   function editZone(id,patch){setDraft(d=>({...d,zones:d.zones.map(z=>z.id===id?{...z,...patch}:z)}))}
   function setRate(z,defaults,value){
     if(z)editZone(z.id,{value});
-    else if(value!=="")setDraft(d=>({...d,zones:[...d.zones,{...defaults,value}]}));
+    else if(value!=="")setDraft(d=>({...d,zones:defaults.id==="domestic"?[{...defaults,value},...d.zones]:[...d.zones,{...defaults,value}]}));
   }
   function removeZone(id){
     if(overrides.some(o=>o.zoneId===id)&&!window.confirm(t("Rimuovere anche le eccezioni per prodotto di questa zona?","Remove product overrides for this zone too?")))return;

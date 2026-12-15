@@ -10,39 +10,40 @@ it("indexes shipping independently, requires accepted shipping totals and keeps 
   const {app}=await import("../index.js");
   const {Products,Orders,Pricing,Settings}=await import("../db.js");
   const agent=request.agent(app),admin=request.agent(app);
-  const path="/api/admin/valuation/shipping";
+  const path="/api/admin/valuation/shipping/preset";
   const zones=[{id:"domestic",name:"Italy",countries:["IT"],priceSats:20000},{id:"all",name:"Worldwide",countries:["ALL"],priceSats:40000}];
   Settings.setAll({shippingZones:zones});
   const a=Products.create({title:"A",images:[],priceSats:100000});
   const b=Products.create({title:"B",images:[],priceSats:100000,shippingZoneOverrides:[{id:"domestic",priceSats:10000}]});
   await agent.get(path).expect(401);
   await agent.put(path).send({}).expect(401);
-  await agent.post(path+"/convert").send({}).expect(401);
+  await agent.post(path+"/restore").send({}).expect(401);
   await admin.post("/api/admin/login").send({pin:process.env.ADMIN_PIN}).expect(200);
   let {body:s}=await admin.get(path).expect(200);
-  expect(s.enabled).toBe(false);
-  ({body:s}=await admin.put(path).send({enabled:true,revision:s.revision}).expect(200));
+  expect(s.unit).toBe("sats");
+  ({body:s}=await admin.get(path+"?unit=EUR").expect(200));
   expect(Pricing.snapshot().config.enabled).toBe(false);
   expect(s.latest.rate).toBe("78000");
   expect(Settings.getAll().shippingZones).toEqual(zones);
-  const requestRows=s.rows.map(r=>({...r,mode:"dynamic",amount:r.productId?"0":r.zoneId==="domestic"?"20":"35",
-    priceSats:r.productId?0:r.zoneId==="domestic"?26000:45000}));
-  const body={rows:requestRows,confirm:true,revision:s.revision,rate:s.latest.rate};
-  await admin.post(path+"/convert").send({...body,rows:[{...requestRows[0],priceSats:1}]}).expect(409);
+  const body={unit:"EUR",domesticCountry:"IT",token:s.token,confirm:true,
+    zones:[{id:"domestic",name:"Italy",countries:["IT"],value:"20"},{id:"all",name:"Worldwide",countries:["ALL"],value:"35"}],
+    overrides:[{productId:b.id,zoneId:"domestic",value:"0"}]};
+  await admin.put(path).send({...body,zones:[{...body.zones[0],value:"-1"}]}).expect(400);
   expect(Settings.getAll().shippingZones).toEqual(zones);
-  ({body:s}=await admin.post(path+"/convert").send(body).expect(200));
-  expect(s.active).toBe(3);
+  ({body:s}=await admin.put(path).send(body).expect(200));
+  expect(s.savedUnit).toBe("EUR");
+  expect(Pricing.shipping.active()).toBe(3);
   expect(Products.get(b.id).shippingZoneOverrides[0].priceSats).toBe(0);
   expect(Products.get(a.id).priceSats).toBe(100000);
   await admin.put("/api/admin/settings").send({shippingZones:zones}).expect(409);
   await admin.put("/api/admin/products/"+b.id).send({shippingZoneOverrides:[]}).expect(409);
-  await admin.put(path).send({enabled:false,revision:s.revision}).expect(409);
-  const currency=Pricing.snapshot();
-  await admin.put("/api/admin/valuation").send({revision:currency.revision,config:{...currency.config,currency:"USD"}}).expect(409);
+  await admin.put(path).send(body).expect(409);
   for(const url of ["/api/products","/api/products/"+b.id,"/api/public-settings"]){
     const {text}=await agent.get(url).expect(200);
     expect(text).not.toMatch(/"shippingValuationActive"|"shipping_valuation"|"amount":"20"|"rate":"78000"/);
   }
+  expect((await agent.get("/api/public-settings").expect(200)).body.shippingAutomatic).toBe(true);
+  expect((await agent.post("/api/checkout/shipping-quote").send({country:"IT",items:[{productId:a.id,qty:1},{productId:b.id,qty:1}]}).expect(200)).body).toEqual({shippingSats:26000});
   const customer={name:"Test",surname:"Test",city:"Test",address:"Test 1",postalCode:"12345",
     province:"GE",country:"IT",contactPhone:"12345678",contactEmail:"test@example.invalid"};
   const buy=(paymentMethod,expectedShippingSats)=>agent.post("/api/checkout/create-invoice").send({
@@ -60,8 +61,9 @@ it("indexes shipping independently, requires accepted shipping totals and keeps 
   const ln=await buy("lightning",26000).expect(200);
   const chain=await buy("onchain",26000).expect(200);
   const backup=s.backups[0].id;
-  ({body:s}=await admin.post(path+"/restore").send({id:backup,confirm:true}).expect(200));
-  expect(s.active).toBe(0);
+  ({body:s}=await admin.post(path+"/restore").send({id:backup,token:s.token,confirm:true}).expect(200));
+  expect(s.savedUnit).toBe("sats");
+  expect(Pricing.shipping.active()).toBe(0);
   expect(Settings.getAll().shippingZones).toEqual(zones);
   expect(Products.get(b.id).shippingZoneOverrides[0].priceSats).toBe(10000);
   for(const order of [ln,chain]){

@@ -71,3 +71,39 @@ it("rejects stale drafts atomically, protects active tariffs and freezes without
   svc.shipping.configure({enabled:false,revision:svc.shipping.snapshot().revision});
   db.close();
 });
+
+it("saves a single fiat preset, converts at purchase independently of materialized previews, and restores safely",async()=>{
+  const {db,svc,zones,readZones,items,advance}=setup();
+  const fixed=svc.shipping.preset();
+  expect(fixed.unit).toBe("sats");
+  await svc.shippingQuote("CHF");
+  const draft=svc.shipping.preset("CHF");
+  expect(draft.latest.rate).toBe("78000");
+  expect(draft.savedUnit).toBe("sats");
+  const save={unit:"CHF",domesticCountry:"IT",token:draft.token,confirm:true,
+    zones:[{id:"domestic",name:"Italy",countries:["IT"],value:"20"},{id:"all",name:"World",countries:["ALL"],value:"0"},
+      {id:"country-US",name:"USA",countries:["US"],value:"30"}],
+    overrides:[{productId:"a",zoneId:"domestic",value:"10"}]};
+  const id=svc.shipping.savePreset(save);
+  const approved=svc.shipping.preset();
+  expect(approved.unit).toBe("CHF");
+  expect(svc.snapshot().config.currency).toBe("EUR");
+  expect(svc.snapshot().config.enabled).toBe(false);
+  expect(readZones()[0].priceSats).toBe(26000);
+  expect(svc.shipping.checkout(readZones()[0],items()).amount).toBe(13000);
+  expect(()=>svc.shipping.savePreset(save)).toThrow("CONFLICT");
+  await advance("65000",5);
+  expect(svc.shipping.preset().rows.find(r=>!r.productId&&r.zoneId==="domestic").value).toBe("20");
+  // Even a stale or tampered materialized sats value cannot determine an indexed checkout.
+  expect(svc.shipping.checkout({...readZones()[0],priceSats:1},[{productId:"x",qty:2}])).toEqual({amount:62000,indexed:true});
+  expect(svc.shipping.checkout(readZones()[0],[{...items()[0],shippingZoneOverrides:[{id:"domestic",priceSats:1}]}]).amount).toBe(16000);
+  expect(svc.shipping.checkout(readZones()[1],[{productId:"x",qty:1}]).amount).toBe(0);
+  expect((await svc.shippingQuote()).rate).toBe("65000");
+  const updated=svc.shipping.preset();
+  expect(updated.token).toBe(approved.token);
+  svc.shipping.restorePreset({id,confirm:true,token:updated.token});
+  expect(readZones()).toEqual(zones);
+  expect(items()[0].shippingZoneOverrides[0].priceSats).toBe(10000);
+  expect(svc.shipping.preset().unit).toBe("sats");
+  db.close();
+});

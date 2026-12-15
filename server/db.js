@@ -1276,6 +1276,7 @@ export const Products = {
     const createdAt = now();
     const displayOrder = createdAt;
     const normalizedOverrides = normalizeZoneOverridesInput(shippingZoneOverrides);
+    if(Pricing.shipping.enabled()&&normalizedOverrides.length)throw Error("ACTIVE");
     const uniqueFlag = !!isUnique;
     const qtyInput = Number(quantityAvailable);
     const qtyValue = uniqueFlag ? 1 : (Number.isFinite(qtyInput) && qtyInput >= 0 ? Math.floor(qtyInput) : null);
