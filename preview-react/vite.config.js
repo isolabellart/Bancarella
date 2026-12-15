@@ -7,7 +7,8 @@ export default defineConfig(({ mode }) => {
   const projectDir = import.meta.dirname;
 
   return {
-    base: "/Bancarella/",
+    // The same static artifact works at the project URL or a dedicated domain.
+    base: "./",
     define: { "import.meta.env.VITE_PREVIEW_MODE": JSON.stringify("true") },
     resolve: {
       alias: {

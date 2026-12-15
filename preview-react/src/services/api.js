@@ -1,5 +1,5 @@
 import {products,settings} from '../demo.json'
-export const API_BASE = '/Bancarella/'
+export const API_BASE = import.meta.env.BASE_URL
 export const absoluteApiUrl = s => /^data:image\//.test(s) ? s : ''
 const deny=async()=>{throw new Error('Offline preview')}
 export default {post:deny,put:deny,patch:deny,delete:deny,async get(path){
