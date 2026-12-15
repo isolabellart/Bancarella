@@ -18,6 +18,7 @@ createRoot(document.getElementById("root")).render(
           <CartProvider>
             <Routes>
               <Route path="/valuation-demo" element={<ValuationDemo />} />
+              <Route path="/shipping-demo" element={<ValuationDemo shipping />} />
               <Route path="/*" element={<App />} />
               <Route
                 path="/admin/*" element={<Navigate to="/" replace />} />
