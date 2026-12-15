@@ -101,11 +101,11 @@ export default function ShippingValuation({dirty,onSaved}){
     if(window.confirm(t("Salvare i costi di spedizione? Gli ordini già creati non cambiano.","Save shipping costs? Existing orders will not change.")))
       run("save",{...draft,token:state.token,confirm:true});
   }
-  return <section className="vp vp-panel">
+  return <section className="vp vp-panel vp-shipping">
     <h2>{t("Tariffe di spedizione","Shipping rates")}</h2>
     <p>{t("Imposta una sola volta i costi nella tua valuta. Il cliente vedrà soltanto sats, calcolati al momento dell’acquisto.","Set carrier costs once in your currency. Customers see only sats, calculated at checkout.")}</p>
     <fieldset disabled={busy||dirty}>
-      <div className="vp-grid">
+      <div className="vp-grid vp-shipping-top">
         <label>{t("Valuta delle spedizioni","Shipping currency")}
           <select value={unit} onChange={e=>{
             if(changed&&!window.confirm(t("Cambiare valuta e ricaricare gli importi salvati?","Change currency and reload saved amounts?")))return;
@@ -127,8 +127,8 @@ export default function ShippingValuation({dirty,onSaved}){
           {field(t("Prezzo","Price"),z,z)}<button type="button" onClick={()=>removeZone(z.id)}>{t("Rimuovi","Remove")}</button></div>)}
         {!exceptions.length&&<p>{t("Nessuna eccezione.","No country overrides.")}</p>}
       </div>
-      {others.map(z=><div className="vp-grid" key={z.id}>{field(fallback(z)?t("Resto del mondo","Rest of world"):z.name,z,z)}
-        <button type="button" onClick={()=>removeZone(z.id)}>{t("Rimuovi","Remove")}</button></div>)}
+      {others.map(z=><div className="vp-grid vp-shipping-zone" key={z.id}>{field(fallback(z)?t("Resto del mondo","Rest of world"):z.name,z,z)}
+        <div className="vp-shipping-action"><button type="button" onClick={()=>removeZone(z.id)}>{t("Rimuovi","Remove")}</button></div></div>)}
       {!zones.some(fallback)&&<button type="button" onClick={()=>setDraft(d=>({...d,zones:[...d.zones,{id:"all",name:t("Resto del mondo","Rest of world"),countries:["ALL"],value:""}]}))}>{t("Aggiungi tariffa resto del mondo","Add rest of world rate")}</button>}
       <details className="vp-panel"><summary>{t("Tariffe specifiche per prodotto","Product-specific rates")}</summary>
         <p>{t("Facoltative: sostituiscono la tariffa della zona per una singola opera. Zero significa spedizione gratuita.","Optional: replace the zone rate for an individual work. Zero means free shipping.")}</p>
