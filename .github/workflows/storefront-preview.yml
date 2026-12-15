@@ -34,7 +34,7 @@ jobs:
 
       - name: Install preview dependencies
         working-directory: preview-react
-        run: npm install --no-audit --no-fund
+        run: npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund
 
       - name: Build React preview
         working-directory: preview-react

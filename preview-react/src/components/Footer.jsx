@@ -27,6 +27,7 @@ export default function Footer() {
         </a>}
         <div className="bc-footer-project">
           <span>Powered by Bancarella · Open source</span>
+          <Link to="/valuation-demo">{language==="it"?"Prova valutazione e prezzi":"Try valuation & pricing"}</Link>
           <a
             href="https://github.com/isolabellart/Bancarella"
             target="_blank"
