@@ -193,3 +193,46 @@ it("does not override a later per-work choice when restoring a batch",async()=>{
   expect(price("a")).toBe(693000);
   db.close();
 });
+
+it("keeps all eligible works visible and manages fixed, dynamic and hybrid prices together",async()=>{
+  const {db,svc,config,plan,price,advance}=setup();
+  config({enabled:true,artist:true});
+  await svc.tick();
+  const first=svc.batch(plan("hybrid"));
+  await advance("65000");
+  expect(price("a")).toBe(831000);
+  let state=svc.catalog();
+  expect(state.rows.map(r=>r.id)).toEqual(["c"]);
+  expect(state.allRows.map(r=>[r.id,r.mode])).toEqual([["a","hybrid"],["b","hybrid"],["c","fixed"]]);
+  const a=state.allRows[0], c=state.allRows[2];
+  const base={mode:"dynamic",revision:state.revision,rate:state.latest.rate,confirm:true};
+  const items=[{id:a.id,token:a.token,amount:"600",priceSats:924000},
+    {id:c.id,token:c.token,amount:"540",priceSats:831000}];
+  expect(()=>svc.batch({...base,operation:"rate",rows:items})).toThrow("CONFLICT");
+  expect(()=>svc.batch({...base,operation:"manage",rows:[...items,{...items[0],id:"sold"}]})).toThrow("CONFLICT");
+  expect(price("a")).toBe(831000);
+  expect(price("c")).toBe(750001);
+  const managed=svc.batch({...base,operation:"manage",rows:items});
+  expect(svc.detail("a").rule).toMatchObject({mode:"hybrid",base:750001,amount:"600"});
+  expect(svc.detail("c").rule).toMatchObject({mode:"dynamic",amount:"540"});
+  expect(price("a")).toBe(924000);
+  expect(price("c")).toBe(831000);
+  expect(()=>svc.undo({id:first,confirm:true})).toThrow("CONFLICT");
+  await advance("66000"); // below the automatic update threshold
+  state=svc.catalog();
+  const row=state.allRows.find(r=>r.id==="a");
+  const ratePlan={...base,operation:"rate",rate:state.latest.rate,rows:[{id:row.id,token:row.token,amount:row.amount,priceSats:910000}]};
+  expect(()=>svc.batch({...ratePlan,rows:[{...ratePlan.rows[0],amount:"601"}]})).toThrow("CONFLICT");
+  const updated=svc.batch(ratePlan);
+  expect(price("a")).toBe(910000);
+  expect(svc.detail("a").rule).toMatchObject({mode:"hybrid",base:750001,amount:"600"});
+  expect(price("c")).toBe(831000);
+  expect(()=>svc.undo({id:managed,confirm:true})).toThrow("CONFLICT");
+  svc.undo({id:updated,confirm:true});
+  expect(price("a")).toBe(924000);
+  svc.undo({id:managed,confirm:true});
+  expect(price("a")).toBe(831000);
+  expect(price("c")).toBe(750001);
+  expect(svc.catalog().allRows).toHaveLength(3);
+  db.close();
+});

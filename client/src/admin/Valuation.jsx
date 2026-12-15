@@ -118,42 +118,83 @@ export function Simulator({currency}) {
   </details>;
 }
 
-function Conversion({state,run}) {
+export function CollectivePricing({state,run}) {
   const {t,lang} = useAdminI18n();
   const [selected,setSelected] = useState([]), [values,setValues] = useState({});
+  const [operation,setOperation] = useState("manage");
   const [mode,setMode] = useState(state.config.mode === "hybrid" ? "hybrid":"dynamic");
-  const {rows,config:c,latest:q} = state;
+  const {config:c,latest:q} = state;
+  const rows = state.allRows;
+  const indexed = rows.filter(r=>r.mode!=="fixed");
+  const selectable = operation==="rate" ? indexed : rows;
+  const suggestions = rows.filter(r=>r.suggested);
   const plan = rows.map(r=>{
-    const amount = values[r.id] ?? r.current ?? "";
+    const amount = (operation==="rate" ? r.amount : values[r.id]) ?? r.amount ?? r.current ?? "";
+    const nextMode = r.mode==="fixed" ? mode : r.mode;
+    const base = nextMode==="hybrid" ? (r.mode==="hybrid" ? r.base : r.priceSats) : null;
     const converted = safe(()=>convert(amount,q.rate,c.currency,c.step));
-    const priceSats = converted && (mode === "hybrid" ? Math.max(converted,r.priceSats) : converted);
-    return {...r,amount,priceSats,old:r.priceSats};
+    const priceSats = converted && (nextMode==="hybrid" ? safe(()=>Math.max(converted,manual(base))) : converted);
+    return {...r,approved:r.amount,amount,nextMode,priceSats,old:r.priceSats};
   });
-  const chosen = plan.filter(r=>selected.includes(r.id));
-  const valid = !state.stale && chosen.length>0 && chosen.length <= 500 && chosen.every(r=>r.priceSats);
-  return <details className="vp-panel">
-    <summary>{t("Converti prezzi fissi","Convert fixed prices")} · {rows.length}</summary>
-    <p>{t("Solo prodotti disponibili. Il valore iniziale è il controvalore attuale, arrotondato per eccesso. Verifica ogni riga prima di confermare.","Available products only. Each amount starts at the current equivalent, rounded up. Review each row before confirming.")}</p>
+  const chosen = plan.filter(r=>selected.includes(r.id) && (operation!=="rate" || r.mode!=="fixed"));
+  const valid = !state.stale && !!q && chosen.length>0 && chosen.length<=500 && chosen.every(r=>r.priceSats);
+  const modeName = m=>m==="hybrid" ? t("Ibrido","Hybrid") : m==="dynamic" ? t("Dinamico","Dynamic") : t("Fisso in sats","Fixed sats");
+  const allSelected = selectable.length>0 && selectable.slice(0,500).every(r=>selected.includes(r.id));
+  const select = list=>setSelected(list.slice(0,500).map(r=>r.id));
+  function revalueAll() {
+    setOperation("manage");
+    const list=suggestions.slice(0,500);
+    setSelected(list.map(r=>r.id));
+    setValues(Object.fromEntries(list.map(r=>[r.id,r.suggested])));
+  }
+  function repriceAll() {
+    setOperation("rate");
+    setValues({});
+    select(indexed);
+  }
+  return <section className="vp-panel">
+    <h2>{t("Gestione collettiva dei prezzi","Bulk price management")}</h2>
+    <p>{rows.length} {t("opere disponibili","available works")} · {indexed.length} {t("automatiche","automatic")} · {rows.length-indexed.length} {t("fisse","fixed")}</p>
+    <p>{t("Tutte le opere in vendita restano visibili anche dopo la conversione. Nessuna modifica viene salvata prima della conferma.","All available works stay visible after conversion. No changes are saved before confirmation.")}</p>
     <div className="vp-grid">
-      <Mode fixed={false} value={mode} onChange={setMode} label={t("Nuova modalità","New mode")}/>
-      <button type="button" onClick={()=>setSelected(selected.length ? [] : rows.slice(0,500).map(r=>r.id))}>
-        {selected.length ? t("Deseleziona","Deselect all") : t("Seleziona tutti (max 500)","Select all (up to 500)")}</button>
-      {c.artist && <button type="button" onClick={()=>setValues({...values,...Object.fromEntries(chosen.filter(r=>r.suggested).map(r=>[r.id,r.suggested]))})}>
+      {c.artist && <button type="button" disabled={!suggestions.length || state.stale} onClick={revalueAll}>
+        {t("Rivaluta tutte le opere","Revalue all works")}</button>}
+      <button type="button" disabled={!indexed.length || state.stale} onClick={repriceAll}>
+        {t("Aggiorna tutti i prezzi in sats","Update all sats prices")}</button>
+      {operation==="rate" && <button type="button" onClick={()=>{setOperation("manage");setSelected([]);setValues({});}}>
+        {t("Modifica valori","Edit values")}</button>}
+    </div>
+    <p role="status">{operation==="rate"
+      ? t("Anteprima aggiornamento: usa l’ultima quotazione verificata, senza cambiare i valori approvati o il prezzo base ibrido. I prezzi fissi restano invariati.","Rate update preview: uses the latest verified quote without changing approved values or hybrid base prices. Fixed prices stay unchanged.")
+      : t("Modifica liberamente i valori. La rivalutazione applica il coefficiente anche alle opere già automatiche; le opere fisse selezionate passeranno alla modalità scelta.","Edit values freely. Revaluation applies the coefficient to existing automatic works too; selected fixed works will switch to the chosen mode.")}</p>
+    {c.artist && suggestions.length<rows.length && <p>{t("Le opere senza suggerimento valido non vengono selezionate dalla rivalutazione automatica; puoi inserirne il valore manualmente.","Works without a valid suggestion are skipped by automatic revaluation; you can enter their value manually.")}</p>}
+    <div className="vp-grid">
+      {operation==="manage" && rows.some(r=>r.mode==="fixed") && <Mode fixed={false} value={mode} onChange={setMode} label={t("Modalità per le opere fisse","Mode for fixed works")}/>}
+      <button type="button" disabled={!selectable.length} onClick={()=>allSelected ? setSelected([]) : select(selectable)}>
+        {allSelected ? t("Deseleziona tutti","Deselect all") : t("Seleziona tutti (max 500)","Select all (up to 500)")}</button>
+      {operation==="manage" && c.artist && <button type="button" disabled={!chosen.some(r=>r.suggested)}
+        onClick={()=>setValues(prev=>({...prev,...Object.fromEntries(chosen.filter(r=>r.suggested).map(r=>[r.id,r.suggested]))}))}>
         {t("Applica suggerimenti alla selezione","Use suggestions for selection")}</button>}
     </div>
+    {rows.length>500 && <p>{t("Massimo 500 opere per conferma. Seleziona un lotto alla volta.","Up to 500 works per confirmation. Select one batch at a time.")}</p>}
+    {!rows.length && <p>{t("Nessuna opera disponibile per la vendita.","No works available for sale.")}</p>}
     {plan.map(r=><div key={r.id} className="vp-row">
-      <label className="vp-check"><input type="checkbox" checked={selected.includes(r.id)} onChange={e=>setSelected(e.target.checked ?
-        [...selected,r.id] : selected.filter(id=>id!==r.id))}/>{r.title}</label>
-      <div>{fmt(r.old,lang)} sats · {r.current ? fmt(r.current,lang) : "—"} {c.currency}
+      <label className="vp-check"><input type="checkbox" checked={selected.includes(r.id)} disabled={operation==="rate" && r.mode==="fixed"}
+        onChange={e=>setSelected(prev=>e.target.checked ? [...prev,r.id] : prev.filter(id=>id!==r.id))}/>{r.title}</label>
+      <div><b>{modeName(r.mode)}</b>{r.widthCm && r.heightCm ? <p>{r.widthCm} × {r.heightCm} cm</p> : null}
+        <p>{fmt(r.old,lang)} sats · {r.current ? fmt(r.current,lang) : "—"} {c.currency}</p>
+        {r.mode!=="fixed" && <p>{t("Valore approvato","Approved value")} · {fmt(r.approved,lang)} {c.currency}</p>}
         {c.artist && <p>{t("Suggerito","Suggested")} · {r.suggested ? fmt(r.suggested,lang) : "—"}</p>}</div>
-      <Field label={t("Valore","Value")+" · "+c.currency} value={r.amount} onChange={v=>setValues({...values,[r.id]:v})}/>
-      <b>{r.priceSats ? fmt(r.priceSats,lang)+" sats ("+((r.priceSats-r.old)*100/r.old).toFixed(2)+"%)" : "—"}</b>
+      <Field label={t("Valore","Value")+" · "+c.currency} value={r.amount} readOnly={operation==="rate"}
+        onChange={v=>setValues(prev=>({...prev,[r.id]:v}))}/>
+      <div>{selected.includes(r.id) && <><span>{t("Nuovo prezzo","New price")} · {modeName(r.nextMode)}</span>
+        <b>{r.priceSats ? fmt(r.priceSats,lang)+" sats"+(r.old>0?" ("+((r.priceSats-r.old)*100/r.old).toFixed(2)+"%)":"") : "—"}</b></>}</div>
     </div>)}
     <button className="vp-save" type="button" disabled={!valid} onClick={()=>{
-      if (window.confirm(t("Salvare il backup e convertire i prodotti selezionati?","Back up and convert selected products?")))
-        run("convert",{mode,revision:state.revision,rate:q.rate,confirm:true,rows:chosen.map(({id,token,amount,priceSats})=>({id,token,amount,priceSats}))});
-    }}>{t("Conferma conversione","Confirm conversion")} · {chosen.length}</button>
-  </details>;
+      if (window.confirm(t("Salvare il backup e applicare i prezzi alle opere selezionate?","Back up and apply prices to selected works?")))
+        run("convert",{operation,mode,revision:state.revision,rate:q.rate,confirm:true,rows:chosen.map(({id,token,amount,priceSats})=>({id,token,amount,priceSats}))});
+    }}>{t("Conferma nuovi prezzi","Confirm new prices")} · {chosen.length}</button>
+  </section>;
 }
 
 export default function Valuation() {
@@ -224,7 +265,7 @@ export default function Valuation() {
         </div>
       </div>
       {message && <p role="status" className="vp-feedback">{message}</p>}
-      {!dirty && c.enabled && <Conversion key={version} state={state} run={run}/>}
+      {!dirty && c.enabled && <CollectivePricing key={version} state={state} run={run}/>}
       {!dirty && state.backups.length>0 && <details className="vp-panel">
         <summary>{t("Ripristina prezzi","Restore prices")}</summary>
         {state.backups.map(b=><button key={b.id} type="button" onClick={()=>{

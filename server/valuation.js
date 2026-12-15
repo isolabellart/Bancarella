@@ -160,26 +160,36 @@ export function valuation(db, {clock = Date.now, fetchRate = quote, studio = fal
     const rows = [];
     for (const p of products.filter(eligible)) {
       const r = rule(p.id);
-      if (r && r.mode !== "fixed") continue;
       let suggested = null, current = null;
       try { if (c.artist) suggested = suggestion(p.widthCm,p.heightCm,r?.override || c.coefficient,c.currency); } catch {}
       try { if (q) current = equivalent(p.priceSats,q.rate,c.currency); } catch {}
-      rows.push({id:p.id,title:p.title,priceSats:p.priceSats,suggested,current,token:token(p.id)});
+      rows.push({id:p.id,title:p.title,widthCm:p.widthCm,heightCm:p.heightCm,
+        priceSats:p.priceSats,suggested,current,mode:r?.mode || "fixed",
+        amount:r?.mode && r.mode !== "fixed" ? r.amount : null,
+        base:r?.mode === "hybrid" ? r.base : null,token:token(p.id)});
     }
     const backups = db.prepare("SELECT id,created,json_array_length(data) AS count FROM valuation_backups ORDER BY created DESC").all();
-    return {...snapshot(),rows,backups,active:auto.all().length};
+    // Keep the original fixed-only rows for compatibility; the Admin uses allRows.
+    return {...snapshot(),rows:rows.filter(r=>r.mode==="fixed"),allRows:rows,backups,active:auto.all().length};
   }
-  const batch = db.transaction(({rows,mode,revision,rate,confirm}) => {
+  const batch = db.transaction(({rows,mode,revision,rate,confirm,operation="convert"}) => {
     const c = cfg(), q = cache().latest;
     requireValue(confirm === true && Array.isArray(rows) && rows.length && rows.length <= 500 &&
-      new Set(rows.map(x => x.id)).size === rows.length && ["dynamic","hybrid"].includes(mode));
+      new Set(rows.map(x => x.id)).size === rows.length && ["dynamic","hybrid"].includes(mode) &&
+      ["convert","manage","rate"].includes(operation));
     requireValue(c.enabled && fresh(q,c,clock()),"STALE");
     requireValue(hash(c) === revision && q.rate === rate,"CONFLICT");
     const version = randomUUID();
     const backup = rows.map(row => {
       const p = product(row.id), r = rule(row.id);
-      requireValue(eligible(p) && (!r || r.mode === "fixed") && token(row.id) === row.token,"CONFLICT");
-      const next = {mode,amount:row.amount,override:r?.override || "",base:mode === "hybrid" ? p.priceSats : null,version};
+      const indexed = !!r && r.mode !== "fixed";
+      requireValue(eligible(p) && token(row.id) === row.token,"CONFLICT");
+      requireValue(operation !== "convert" || !indexed,"CONFLICT");
+      // A quote-only update may never convert fixed items or change approved fiat.
+      if (operation === "rate") requireValue(indexed && row.amount === r.amount,"CONFLICT");
+      const nextMode = indexed ? r.mode : mode;
+      const next = {mode:nextMode,amount:operation === "rate" ? r.amount : row.amount,
+        override:r?.override || "",base:nextMode === "hybrid" ? (indexed ? r.base : p.priceSats) : null,version};
       requireValue(calculate(next,q,c) === row.priceSats,"CONFLICT");
       return {id:p.id,price:p.priceSats,rule:r,next};
     });

@@ -58,6 +58,8 @@ async function check(previous) {
     }
     const approved=await readValuation();
     assert.equal(approved.active,1);
+    assert.equal(approved.allRows.length,3);
+    assert.equal(approved.allRows.find(row=>row.title==="Demo 01").mode,"dynamic");
     assert.equal(approved.latest.rate,"78000");
     assert.equal((await (await get("/api/products")).json()).find(p=>p.title==="Demo 01").priceSats,693000);
     if (previous) {
