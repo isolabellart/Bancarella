@@ -58,7 +58,14 @@ async function check(previous) {
     }
     const approved=await readValuation();
     assert.equal(approved.active,1);
-    assert.equal(approved.allRows.length,3);
+    // The first pass uploads a fourth eligible artwork; it must survive restart.
+    assert.deepEqual(approved.allRows.map(row=>row.title).sort(),
+      previous ? ["Demo 01","Demo 02","Demo 03","Synthetic"] : ["Demo 01","Demo 02","Demo 03"]);
+    if (previous) {
+      const uploaded=approved.allRows.find(row=>row.title==="Synthetic");
+      assert.equal(uploaded.mode,"fixed");
+      assert.equal(uploaded.priceSats,100);
+    }
     assert.equal(approved.allRows.find(row=>row.title==="Demo 01").mode,"dynamic");
     assert.equal(approved.latest.rate,"78000");
     assert.equal((await (await get("/api/products")).json()).find(p=>p.title==="Demo 01").priceSats,693000);
