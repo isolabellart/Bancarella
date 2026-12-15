@@ -35,33 +35,82 @@ export function destination(order) {
 export function relayExchange(url, request) {
   return new Promise((resolve,reject)=>{
     const ws=new WebSocket(url,{handshakeTimeout:4000,maxPayload:65536,perMessageDeflate:false});
-    const sub=randomUUID();
+    let sub=randomUUID();
     const events=[];
-    let done=false;
+    let done=false, challenge="", authId="", authNeeded=false, authenticated=false;
+    const prefix=value=>typeof value==="string" && value.startsWith("auth-required:");
     function finish(value){
       if(done) return;
       done=true;
       clearTimeout(timer);
       ws.terminate();
-      if(value===undefined) reject(Error("relay unavailable"));
+      if(value===undefined) reject(Error("relay unavailable or authentication required"));
       else resolve(value);
     }
-    const timer=setTimeout(()=>finish(),6500);
+    const timer=setTimeout(()=>finish(),10000);
+    function sendRequest(){
+      ws.send(JSON.stringify(request.event ? ["EVENT",request.event] :
+        ["REQ",sub,{kinds:[10050],authors:[request.key],limit:1}]));
+    }
+    function authenticate(){
+      if(done || !authNeeded || authId || !challenge) return;
+      if(!request.authSecret || authenticated) return finish();
+      const event=finalizeEvent({kind:22242,created_at:Math.floor(Date.now()/1000),
+        tags:[["relay",new URL(url).href],["challenge",challenge]],content:""},request.authSecret);
+      authId=event.id;
+      ws.send(JSON.stringify(["AUTH",event]));
+    }
+    function requireAuth(){
+      if(!request.authSecret || authenticated) return finish();
+      authNeeded=true;
+      authenticate();
+    }
     ws.on("error",()=>finish()).on("close",()=>finish());
-    ws.on("open",()=>ws.send(JSON.stringify(request.event ? ["EVENT",request.event] :
-      ["REQ",sub,{kinds:[10050],authors:[request.key],limit:1}])));
+    ws.on("open",sendRequest);
     ws.on("message",bytes=>{
       try {
-        const [kind,id,data]=JSON.parse(bytes.toString());
+        const [kind,id,data,reason]=JSON.parse(bytes.toString());
+        if(kind==="AUTH"){
+          if(typeof id!=="string" || !id || id.length>4096) return finish();
+          if(authId && challenge!==id) return finish();
+          challenge=id;
+          authenticate();
+          return;
+        }
+        if(kind==="OK" && authId && id===authId){
+          if(data!==true) return finish();
+          authId="";
+          authenticated=true;
+          authNeeded=false;
+          if(!request.event){
+            ws.send(JSON.stringify(["CLOSE",sub]));
+            sub=randomUUID();
+            events.length=0;
+          }
+          // Re-submit the identical signed event, never rewrap it.
+          sendRequest();
+          return;
+        }
         if(request.event){
-          if(kind==="OK" && id===request.event.id) finish(data===true);
+          if(kind==="OK" && id===request.event.id){
+            if(data===false && prefix(reason)) requireAuth();
+            else finish(data===true);
+          }
         } else if(id===sub){
           if(kind==="EVENT"){
             if(events.length>=8) return finish();
             events.push(data);
           }
-          if(kind==="EOSE") finish(events);
-          if(kind==="CLOSED") finish();
+          if(kind==="EOSE"){
+            const hints=Array.isArray(data)?data:[];
+            if(hints.includes("auth")) requireAuth();
+            else if(hints.includes("more") && events.length===0) finish();
+            else if(!authNeeded) finish(events);
+          }
+          if(kind==="CLOSED"){
+            if(prefix(data)) requireAuth();
+            else finish();
+          }
         }
       } catch { finish(); }
     });
@@ -91,7 +140,7 @@ export function deliveryWorker({db,secret,relays,allowed=[],legacy=false,mode="a
   const seeds=approved(relays);
   const targets=approved([...allowed,...seeds]);
   async function route(key, fallback=false){
-    const reads=await Promise.allSettled(seeds.map(url=>exchange(url,{key})));
+    const reads=await Promise.allSettled(seeds.map(url=>exchange(url,{key,authSecret:secret})));
     const events=reads.flatMap(r=>r.status==="fulfilled"?r.value:[]);
     const valid=events.filter(e=>e && e.created_at<=Math.floor(clock()/1000)+300);
     const complete=reads.length>0 && reads.every(r=>r.status==="fulfilled") && events.length===0;
@@ -115,7 +164,7 @@ export function deliveryWorker({db,secret,relays,allowed=[],legacy=false,mode="a
   async function publish(event,urls){
     if(!verifyEvent(event)) throw Error("invalid event");
     const results=await Promise.allSettled(urls.filter(url=>targets.includes(url))
-      .map(url=>exchange(url,{event})));
+      .map(url=>exchange(url,{event,authSecret:secret})));
     return results.some(r=>r.status==="fulfilled" && r.value===true);
   }
   return async function drain(){
