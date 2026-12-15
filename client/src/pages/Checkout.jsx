@@ -54,6 +54,9 @@ export default function Checkout() {
     notes: ""
   });
   const [paymentMethod, setPaymentMethod] = useState("lightning");
+  const [shippingReview,setShippingReview]=useState(null);
+  const shippingKey=JSON.stringify([form.country,items.map(i=>[i.product.id,i.qty])]);
+  useEffect(()=>setShippingReview(null),[shippingKey]);
 
   // Prefill Nostr contact if the user is signed in (non-destructive)
   useEffect(() => {
@@ -143,11 +146,13 @@ export default function Checkout() {
   }, [items, form.country, remoteSettings]);
 
   const shippingUnavailable = shippingQuote.available === false;
-  const shippingSatsDisplay = shippingUnavailable ? null : (shippingQuote.shippingSats || 0);
+  const reviewed=shippingReview?.key===shippingKey?shippingReview:null;
+  const shippingPending=!!reviewed&&!reviewed.accepted;
+  const shippingSatsDisplay = shippingUnavailable ? null : (reviewed?.accepted?reviewed.price:shippingQuote.shippingSats||0);
   const subtotalSats = shippingQuote.subtotalSats ?? subtotal();
   const total = shippingUnavailable
     ? subtotalSats
-    : (shippingQuote.totalSats ?? subtotalSats + (shippingQuote.shippingSats || 0));
+    : subtotalSats+shippingSatsDisplay;
   const onchainAllowed =
     paymentConfig?.onchainEnabled !== false &&
     (!paymentConfig?.onchainMinSats || total >= paymentConfig.onchainMinSats);
@@ -391,7 +396,7 @@ export default function Checkout() {
       return;
     }
 
-    if (pricing.changes.length) return;
+    if (pricing.changes.length || shippingPending) return;
     if (PREVIEW_MODE) {
       setPreviewReceipt({ total, method: paymentMethod });
       clear();
@@ -403,7 +408,7 @@ export default function Checkout() {
       customer: {
         ...form
       },
-      paymentMethod
+      paymentMethod,expectedShippingSats:shippingSatsDisplay
     };
     try {
       const r = await api.post("/checkout/create-invoice", payload);
@@ -416,6 +421,10 @@ export default function Checkout() {
       setShowPay(true);
     } catch (e) {
       const code = e?.response?.data?.error;
+      if(code==="SHIPPING_CHANGED"&&Number.isSafeInteger(e.response?.data?.shippingSats)&&e.response.data.shippingSats>=0){
+        setShippingReview({key:shippingKey,old:shippingSatsDisplay,price:e.response.data.shippingSats,accepted:false});
+        return;
+      }
       if (code === "PRICE_CHANGED") {
         await pricing.review?.().catch(() => {});
         return alert(tx("Prices changed. Review your total before paying.","I prezzi sono cambiati. Controlla il totale prima di pagare."));
@@ -446,6 +455,11 @@ export default function Checkout() {
       {/* Checkout details */}
       <div className="checkout-form-panel">
         <PriceNotice {...pricing} tx={tx}/>
+        {shippingPending && <aside role="alert" className="my-4 p-4 border rounded">
+          <strong>{tx("Shipping price changed","La tariffa di spedizione è cambiata")}</strong>
+          <p>{formatSats(reviewed.old)} → {formatSats(reviewed.price)} sats</p>
+          <button type="button" className="text-action" onClick={()=>setShippingReview(r=>({...r,accepted:true}))}>{tx("Accept new shipping price","Accetta la nuova tariffa")}</button>
+        </aside>}
           <div className="mt-6">
           <div className="checkout-step">
             <span>01</span>
@@ -654,7 +668,7 @@ export default function Checkout() {
         {!inv && (
           <AsyncButton
             className="mt-6 pay-now-btn button-dark checkout-submit"
-            disabled={pricing.changes.length>0}
+            disabled={pricing.changes.length>0||shippingPending}
             onClick={submit}
             busyText={paymentMethod === "onchain" ? tx("Creating on-chain request…", "Creazione richiesta on-chain…") : tx("Creating invoice…", "Creazione fattura…")}
           >

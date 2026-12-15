@@ -1346,6 +1346,7 @@ export const Products = {
       ? normalizeZoneOverridesInput(patch.shippingZoneOverrides)
       : (Array.isArray(cur.shippingZoneOverrides) ? cur.shippingZoneOverrides : []);
 
+    if(patch.shippingZoneOverrides!==undefined) Pricing.shipping.guardProduct(id,normalizedOverrides);
     const nextIsUnique = patch.isUnique !== undefined ? !!patch.isUnique : !!cur.isUnique;
     let nextQuantity;
     if (nextIsUnique) {
@@ -2226,6 +2227,7 @@ export const Settings = {
     // ✨ Signature (admin)
     smtpSignature
   }) {
+    Pricing.shipping.guardSettings({shippingZones,shippingMode,shippingDomesticCountry,shippingDomesticPriceSats,shippingContinentPrices,shippingOverrides});
     let validatedNip05Identities;
 
     if (

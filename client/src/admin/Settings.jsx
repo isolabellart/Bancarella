@@ -1,4 +1,5 @@
 import LogoEditor from "./LogoEditor.jsx";
+import ShippingValuation from "./ShippingValuation.jsx";
 import TipPreview from "../components/TipPreview.jsx";
 // client/src/admin/Settings.jsx
 import React, { useEffect, useMemo, useState } from "react";
@@ -464,7 +465,7 @@ export default function Settings({ preferences=false }) {
         shippingContinentPrices: normalizedContinentPrices,
         shippingOverrides: normalizedOverrides
       });
-      const { nostrBlockedHashtags: _dropBlockedHashtags, ...stateWithoutBlockedHashtags } = s;
+      const { nostrBlockedHashtags: _dropBlockedHashtags, shippingValuationActive: _shippingValuationActive, ...stateWithoutBlockedHashtags } = s;
 
       const normalizedNip05Aliases = (
         s.nostrAdditionalNip05Identities || []
@@ -757,8 +758,14 @@ export default function Settings({ preferences=false }) {
       )}
       {section==="shipping-rates" && (
         <section id="shipping-rates" className="admin-settings-section">
+          <ShippingValuation dirty={dirty} onSaved={async()=>{
+            const {data}=await api.get("/admin/settings");
+            const next={...s,...hydrateSimplePresetFromZones(data)};
+            setS(next);setSaved(next);void refresh();
+          }}/>
       {/* --- SHIPPING PRESET --- */}
-      <div className="mt-8 rounded-3xl bg-slate-950 ring-1 ring-white/10 p-4 space-y-4">
+      <fieldset disabled={s.shippingValuationActive>0} className="mt-8 rounded-3xl bg-slate-950 ring-1 ring-white/10 p-4 space-y-4">
+        {s.shippingValuationActive>0 && <p>{t("Per modificare le zone o le eccezioni, riporta prima le tariffe automatiche a sats fissi.","To change zones or country exceptions, first switch automatic rates to fixed sats.")}</p>}
         <div className="flex flex-col gap-2 md:flex-row md:items-start md:gap-4">
           <div className="flex-1">
             <div className="text-lg font-semibold">{t("Preset spedizione", "Shipping preset")}</div>
@@ -925,7 +932,7 @@ export default function Settings({ preferences=false }) {
             </div>
           </div>
         </div>
-      </div>
+      </fieldset>
 
         </section>
       )}
