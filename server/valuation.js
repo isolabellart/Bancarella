@@ -124,7 +124,7 @@ export function valuation(db, {clock = Date.now, fetchRate = quote, studio = fal
   let pending;
   async function refresh() {
     const c = cfg(), old = cache();
-    if (!needsFeed(c) || (old.checked && clock() - old.checked < c.minutes * 60000)) return;
+    if (!needsFeed(c) || (old.checked && clock() >= old.checked && clock() - old.checked < c.minutes * 60000)) return;
     try {
       const q = studio ? {source:"studio",time:clock(),rate:String({EUR:78000,USD:82000,CHF:74000,
         GBP:65000,CAD:113000,AUD:127000,JPY:12000000}[c.currency])} : await fetchRate(c,old.latest);
@@ -142,6 +142,8 @@ export function valuation(db, {clock = Date.now, fetchRate = quote, studio = fal
     for (const item of items) {
       const p = product(item.productId);
       if (!eligible(p)) throw Error("Item not available");
+      if (p.quantityAvailable != null && (item.qty ?? 1) > p.quantityAvailable)
+        throw Error("Quantity not available");
       const r = rule(p.id);
       const dynamic = r && r.mode !== "fixed";
       if (dynamic && (!c.enabled || !fresh(latest,c,clock()) ||

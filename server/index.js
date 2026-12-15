@@ -2393,7 +2393,7 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
       sanitizedCustomer.contactNostr = resolved;
     }
     // Revalidate after asynchronous wallet/contact resolution, before either provider starts.
-    Pricing.guard(loaded.map(i => ({productId:i.productId, expectedPriceSats:i.priceSats})));
+    Pricing.guard(loaded.map(i => ({productId:i.productId, qty:i.qty, expectedPriceSats:i.priceSats})));
     const baseOrderPayload = {
       clientId,
       items: loaded,

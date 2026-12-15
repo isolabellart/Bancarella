@@ -220,9 +220,10 @@ export default function Valuation() {
           <button className="vp-save" type="button" disabled={!dirty} onClick={()=>run("save",{config:c,revision:state.revision})}>
             {busy ? t("Salvo…","Saving…") : t("Salva impostazioni","Save settings")}</button>
           <button type="button" onClick={()=>run("load")}>{t("Ricarica","Reload")}</button>
-          <span role="status">{message || (dirty ? t("Modifiche da salvare","Unsaved changes") : t("Prodotti automatici","Automatic products")+" · "+state.active)}</span>
+          <span>{dirty ? t("Modifiche da salvare","Unsaved changes") : t("Prodotti automatici","Automatic products")+" · "+state.active}</span>
         </div>
       </div>
+      {message && <p role="status" className="vp-feedback">{message}</p>}
       {!dirty && c.enabled && <Conversion key={version} state={state} run={run}/>}
       {!dirty && state.backups.length>0 && <details className="vp-panel">
         <summary>{t("Ripristina prezzi","Restore prices")}</summary>

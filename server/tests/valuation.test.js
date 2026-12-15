@@ -157,3 +157,39 @@ it("preserves exact manual sats and skips archived rows during repricing",async(
   expect(price("a")).toBe(750001);
   db.close();
 });
+
+it("enforces the hybrid floor even before the normal change threshold",async()=>{
+  const {db,svc,price,config,plan,advance}=setup();
+  config({enabled:true});
+  await svc.tick();
+  const batch=plan("hybrid");
+  for(const row of batch.rows){
+    row.amount="585.00";
+    row.priceSats=750001;
+  }
+  svc.batch(batch);
+  await advance("77220"); // 1% down
+  expect(price("a")).toBe(758000);
+  await advance("78000");
+  expect(price("a")).toBe(758000);
+  await advance("78000",1440);
+  expect(price("a")).toBe(750001);
+  db.close();
+});
+
+it("does not override a later per-work choice when restoring a batch",async()=>{
+  const {db,svc,price,config,plan}=setup();
+  config({enabled:true,artist:true});
+  await svc.tick();
+  const id=svc.batch(plan());
+  const {token,revision}=svc.detail("b");
+  const body={priceSats:750000,valuation:{token,revision,mode:"dynamic",override:"5.25",amount:"585",rate:"78000"}};
+  db.transaction(()=>svc.edit("b",body,()=>{
+    db.prepare("UPDATE products SET priceSats=? WHERE id='b'").run(body.priceSats);
+    return db.prepare("SELECT * FROM products WHERE id='b'").get();
+  }))();
+  expect(()=>svc.undo({id,confirm:true})).toThrow("CONFLICT");
+  expect(price("b")).toBe(750000);
+  expect(price("a")).toBe(693000);
+  db.close();
+});

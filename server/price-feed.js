@@ -16,7 +16,8 @@ export function privateEndpoint(env = process.env) {
 
 export function readJson(options) {
   return new Promise((resolve,reject) => {
-    const req = https.get({ ...options, agent:false, signal:AbortSignal.timeout(7000),
+    // Public feeds can use the operator’s Node proxy. A pinned lookup must never be proxied.
+    const req = https.get({ ...options, agent:options.lookup ? false : https.globalAgent, signal:AbortSignal.timeout(7000),
       headers:{Accept:"application/json"} }, res => {
       res.on("error",reject);
       if (res.statusCode !== 200 || !/^application\/json\b/i.test(res.headers["content-type"] || "")) {
