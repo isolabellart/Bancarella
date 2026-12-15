@@ -84,6 +84,8 @@ configuration and authorization.
 
 ### Administration
 
+[Valuation & Pricing](docs/artwork-pricing.md) is optional. Keep fixed sats, choose a private reference value or set a floor. Artists can use a coefficient and preview a batch before approval. Customers pay only in Bitcoin.
+
 The administration area is available at /admin.
 
 - Product and image management.
@@ -417,6 +419,8 @@ Pubblicazione e notifiche richiedono configurazione
 e autorizzazioni appropriate.
 
 ### Amministrazione
+
+[Valutazione e prezzi](docs/artwork-pricing.md) è facoltativa. Mantieni i sats fissi, scegli un valore di riferimento privato o imposta un minimo. Puoi usare il coefficiente d’artista e controllare ogni conversione prima di confermarla. I clienti pagano solo in Bitcoin.
 
 L'area amministrativa è disponibile in /admin.
 

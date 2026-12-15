@@ -574,6 +574,7 @@ export default function Settings({ preferences=false }) {
       <div className={live?"workspace-split":""}>
       <fieldset disabled={saving} className="workspace-fields">
         {preferences ? <div className="preference-choices" role="group" aria-label={t("Preferenze","Preferences")}>
+          <a className="desk-secondary" href="/admin/dashboard/valuation">{t("Valutazione e prezzi","Valuation & Pricing")}</a>
           {Object.entries(options).map(([id,names]) =>
             <button type="button" key={id} aria-pressed={section===id} onClick={()=>setSection(id)}>{t(...names)}</button>)}
         </div> : <select aria-label={t("Sezione","Section")} value={section} onChange={event=>setSection(event.target.value)}>
