@@ -2163,6 +2163,7 @@ export const Settings = {
       shippingBullet2: full.shippingBullet2,
       shippingBullet3: full.shippingBullet3,
       shippingZones: full.shippingZones,
+      shippingAutomatic: Pricing.shipping.enabled(),
       shippingMode: full.shippingMode,
       shippingDomesticCountry: full.shippingDomesticCountry,
       shippingDomesticPriceSats: full.shippingDomesticPriceSats,

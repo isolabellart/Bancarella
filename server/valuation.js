@@ -44,7 +44,7 @@ export function valuation(db, {clock = Date.now, fetchRate = quote, studio = fal
   const update = db.prepare("UPDATE products SET priceSats=? WHERE id=?");
   const auto = db.prepare("SELECT id FROM valuation_rules WHERE json_extract(data,'$.mode') != 'fixed'");
   const shipping = shippingValuation(db,{clock,cfg,cache,fresh});
-  const needsFeed = c => c.enabled || c.artist || shipping.enabled();
+  const needsFeed = c => c.enabled || c.artist || (shipping.enabled()&&shipping.usesShared());
   const snapshot = () => {
     const c = cfg(), {latest,warning} = cache();
     return { config:c, revision:hash(c), latest, warning, studio, stale:needsFeed(c) && !fresh(latest,c,clock()),
@@ -55,7 +55,7 @@ export function valuation(db, {clock = Date.now, fetchRate = quote, studio = fal
     const before = cfg(), c = settings(config);
     requireValue(hash(before) === revision, "CONFLICT");
     if (c.currency !== before.currency || !c.enabled) requireValue(!auto.get(), "ACTIVE");
-    if (c.currency !== before.currency) requireValue(!shipping.active(), "ACTIVE");
+    if (c.currency !== before.currency) requireValue(!shipping.active()||!shipping.inheritsCurrency(), "ACTIVE");
     if (c.source !== before.source || c.currency !== before.currency) write("cache",{});
     write("config",c);
   });
@@ -126,19 +126,19 @@ export function valuation(db, {clock = Date.now, fetchRate = quote, studio = fal
     write("cache",{latest:q, checked:now, warning:q.source === "kraken" ? "FALLBACK" : ""});
   });
   let pending;
+  const getRate=(c,previous)=>studio ? Promise.resolve({source:"studio",time:clock(),rate:String({EUR:78000,USD:82000,CHF:74000,GBP:65000,CAD:113000,AUD:127000,JPY:12000000}[c.currency])}) : fetchRate(c,previous);
   async function refresh() {
     const c = cfg(), old = cache();
     if (!needsFeed(c) || (old.checked && clock() >= old.checked && clock() - old.checked < c.minutes * 60000)) return;
     try {
-      const q = studio ? {source:"studio",time:clock(),rate:String({EUR:78000,USD:82000,CHF:74000,
-        GBP:65000,CAD:113000,AUD:127000,JPY:12000000}[c.currency])} : await fetchRate(c,old.latest);
+      const q = await getRate(c,old.latest);
       accept.immediate(q,c);
     } catch {
       if (hash(cfg()) === hash(c)) write("cache",{...old,checked:clock(),warning:"FEED"});
     }
   }
   function tick() {
-    if (!pending) pending = refresh().finally(() => { pending = null; });
+    if (!pending) pending = Promise.all([refresh(),shipping.tickOwn(getRate)]).finally(() => { pending = null; });
     return pending;
   }
   function guard(items) {
@@ -212,7 +212,7 @@ export function valuation(db, {clock = Date.now, fetchRate = quote, studio = fal
     db.prepare("DELETE FROM valuation_backups WHERE id=?").run(id);
   });
   const automatic = id => { const r = rule(id); return !!r && r.mode !== "fixed"; };
-  return {automatic,snapshot,detail,configure:configure.immediate,tick,guard,edit,catalog,batch:batch.immediate,undo:undo.immediate,shipping};
+  return {automatic,snapshot,detail,configure:configure.immediate,tick,guard,edit,catalog,batch:batch.immediate,undo:undo.immediate,shipping,shippingQuote:currency=>shipping.getQuote(currency,getRate)};
 }
 
 export function registerValuation(app, admin, pricing, run) {
@@ -231,6 +231,9 @@ export function registerValuation(app, admin, pricing, run) {
   app.post(path+"/convert",admin,wrap(req => { pricing.batch(req.body); return pricing.catalog(); }));
   app.post(path+"/restore",admin,wrap(req => { pricing.undo(req.body); return pricing.catalog(); }));
   app.get(path+"/shipping",admin,wrap(()=>pricing.shipping.snapshot()));
+  app.get(path+"/shipping/preset",admin,wrap(async req=>{const unit=req.query.unit;if(unit&&unit!=="sats"&&run)await pricing.shippingQuote(unit);return pricing.shipping.preset(unit);}));
+  app.put(path+"/shipping/preset",admin,wrap(async req=>{pricing.shipping.savePreset(req.body);if(run)await pricing.tick();return pricing.shipping.preset();}));
+  app.post(path+"/shipping/preset/restore",admin,wrap(async req=>{pricing.shipping.restorePreset(req.body);if(run)await pricing.tick();return pricing.shipping.preset();}));
   app.put(path+"/shipping",admin,wrap(async req=>{pricing.shipping.configure(req.body);if(run)await pricing.tick();return pricing.shipping.snapshot();}));
   app.post(path+"/shipping/convert",admin,wrap(req=>{pricing.shipping.batch(req.body);return pricing.shipping.snapshot();}));
   app.post(path+"/shipping/restore",admin,wrap(req=>{pricing.shipping.restore(req.body);return pricing.shipping.snapshot();}));

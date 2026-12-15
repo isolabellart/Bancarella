@@ -1,71 +1,150 @@
 import React,{useEffect,useState} from "react";
 import api from "../services/api.js";
 import {useAdminI18n} from "./i18n.jsx";
-import {convert,decimal} from "./valuationMath.js";
+import {convert,currencies,decimal} from "./valuationMath.js";
+import {COUNTRIES} from "../constants/countries.js";
+import {CONTINENT_GROUPS} from "../constants/continents.js";
 import "./valuation.css";
-const path="/admin/valuation/shipping";
+const path="/admin/valuation/shipping/preset";
 const safe=fn=>{try{return fn()}catch{return null}};
-const price=(amount,q,c,step)=>decimal(amount,c==="JPY"?0:2,true)===0n?0:convert(amount,q.rate,c,step);
+const sameCountries=(a,b)=>a.length===b.length&&[...a].sort().join(",")===[...b].sort().join(",");
+const fallback=z=>z.countries.includes("ALL")||z.countries.includes("*");
+const labels={EU:["Europa","Europe"],AS:["Asia","Asia"],NA:["Nord America","North America"],SA:["Sud America","South America"],OC:["Oceania","Oceania"],AF:["Africa","Africa"],ME:["Medio Oriente","Middle East"]};
+function sats(value,unit,q,step){
+  const n=decimal(value,unit==="sats"||unit==="JPY"?0:2,true);
+  if(n===0n)return 0;
+  if(unit==="sats"){if(n>999999999999n)throw Error("INVALID");return Number(n);}
+  return convert(value,q.rate,unit,step);
+}
 export default function ShippingValuation({dirty,onSaved}){
   const {t,lang}=useAdminI18n();
-  const [state,setState]=useState(null),[draft,setDraft]=useState({}),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
-  const format=n=>Number(n).toLocaleString(lang==="it"?"it-IT":"en-GB");
-  async function run(action,body){
+  const [state,setState]=useState(null),[draft,setDraft]=useState(null),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
+  const [product,setProduct]=useState(""),[zone,setZone]=useState("");
+  const fmt=n=>Number(n).toLocaleString(lang==="it"?"it-IT":"en-GB");
+  const unitLabel=unit=>unit==="sats"?"sats":unit;
+  function adopt(data){
+    setState(data);
+    setDraft({unit:data.unit,domesticCountry:data.domesticCountry,
+      zones:data.rows.filter(r=>!r.productId).map(r=>({id:r.zoneId,name:r.name,countries:r.countries,value:r.value??""})),
+      overrides:data.rows.filter(r=>r.productId).map(r=>({productId:r.productId,zoneId:r.zoneId,value:r.value??""}))});
+  }
+  async function run(action,arg){
     setBusy(true);setMessage("");
     try{
-      const {data}=await (action==="load"?api.get(path):action==="toggle"?api.put(path,body):api.post(path+"/"+action,body));
-      setState(data);setDraft({});
+      const {data}=await (action==="load"?api.get(path+(arg?"?unit="+encodeURIComponent(arg):"")):
+        action==="save"?api.put(path,arg):api.post(path+"/restore",arg));
+      adopt(data);
       if(action!=="load"){await onSaved?.();setMessage(t("Tariffe salvate.","Shipping rates saved."));}
-    }catch(e){
-      const code=e.response?.data?.error;
-      setMessage(code==="ACTIVE"?t("Prima fissa tutte le tariffe automatiche in sats.","Freeze all automatic rates in sats first."):
-        code==="CONFLICT"?t("Tariffe cambiate. Ricarica prima di confermare.","Rates changed. Reload before confirming."):
-        t("Verifica le zone, i valori e la quotazione. Nessuna modifica automatica alla configurazione esistente.","Check zones, amounts and rate. Existing configuration is not changed automatically."));
-    }finally{setBusy(false)}
+    }catch(e){setMessage(e.response?.data?.error==="CONFLICT"?
+      t("Le tariffe sono cambiate o una zona contiene eccezioni incompatibili. Ricarica e verifica.","Rates changed or a zone has incompatible overrides. Reload and review."):
+      t("Salvataggio non riuscito. Verifica gli importi e la quotazione.","Unable to save. Check the amounts and quote."));}
+    finally{setBusy(false)}
   }
   useEffect(()=>{run("load")},[]);
-  const disabled=busy||dirty;
-  if(!state)return <div className="vp vp-panel"><p role="status">{message||t("Caricamento tariffe automatiche…","Loading automatic rates…")}</p><button type="button" onClick={()=>run("load")}>{t("Ricarica","Reload")}</button></div>;
-  const rows=state.rows.map(r=>{
-    const d=draft[r.key]||{},mode=d.mode??r.mode,amount=d.amount??r.amount??r.current??"";
-    const next=mode==="fixed"?r.priceSats:state.stale?null:safe(()=>price(amount,state.latest,state.currency,state.step));
-    return {...r,mode,amount,next,edited:Object.hasOwn(draft,r.key)};
-  });
-  const chosen=rows.filter(r=>r.edited);
-  const edit=(key,patch)=>setDraft(d=>({...d,[key]:{...d[key],...patch}}));
-  const selectAll=(mode,list)=>setDraft(d=>({...d,...Object.fromEntries(list.filter(r=>mode==="dynamic"||r.mode==="dynamic").map(r=>[r.key,{...d[r.key],mode}]))}));
-  const valid=chosen.length>0&&chosen.length<=500&&chosen.every(r=>Number.isSafeInteger(r.next)&&r.next>=0);
-  const renderRow=r=><div key={r.key} className="vp-row">
-    <div><b>{r.title?r.title+" · ":""}{r.name}</b><p>{format(r.priceSats)} sats · {r.countries.slice(0,6).join(", ")}{r.countries.length>6?"…":""}</p></div>
-    <label>{t("Modalità","Mode")}<select value={r.mode} onChange={e=>edit(r.key,{mode:e.target.value})}><option value="fixed">{t("Fisso in sats","Fixed sats")}</option><option value="dynamic">{t("Automatico","Automatic")}</option></select></label>
-    {r.mode==="dynamic"&&<label>{t("Costo","Cost")} · {state.currency}<input inputMode="decimal" value={r.amount} onChange={e=>edit(r.key,{amount:e.target.value})}/></label>}
-    <div><span>{t("Nuova tariffa","New rate")}</span><strong>{r.next===null?"—":format(r.next)+" sats"}</strong></div>
-  </div>;
+  const initial=state&&{unit:state.unit,domesticCountry:state.domesticCountry,
+    zones:state.rows.filter(r=>!r.productId).map(r=>({id:r.zoneId,name:r.name,countries:r.countries,value:r.value??""})),
+    overrides:state.rows.filter(r=>r.productId).map(r=>({productId:r.productId,zoneId:r.zoneId,value:r.value??""}))};
+  const changed=!!draft&&(draft.unit!==state.savedUnit||JSON.stringify(initial)!==JSON.stringify(draft));
+  useEffect(()=>{
+    if(!changed)return;
+    const warn=e=>{e.preventDefault();e.returnValue=""};
+    window.addEventListener("beforeunload",warn);
+    return()=>window.removeEventListener("beforeunload",warn);
+  },[changed]);
+  if(!state||!draft)return <div className="vp vp-panel"><p role="status">{message||t("Caricamento…","Loading…")}</p><button type="button" onClick={()=>run("load")}>{t("Ricarica","Reload")}</button></div>;
+  const {unit,zones,overrides,domesticCountry}=draft;
+  const domestic=zones.find(z=>z.id==="domestic")||zones.find(z=>z.countries.length===1&&z.countries[0]===domesticCountry);
+  const groups=CONTINENT_GROUPS.map(g=>({...g,zone:zones.find(z=>z.id==="ct-"+g.key)||zones.find(z=>sameCountries(z.countries,g.countries))}));
+  const used=new Set([domestic?.id,...groups.map(g=>g.zone?.id)]);
+  const exceptions=zones.filter(z=>!used.has(z.id)&&!fallback(z)&&z.countries.length===1);
+  const others=zones.filter(z=>!used.has(z.id)&&!exceptions.includes(z));
+  const price=v=>safe(()=>sats(v,unit,state.latest,state.step));
+  const valid=zones.every(z=>z.countries.length>0&&z.countries.every(c=>c)&&price(z.value)!==null)&&
+    overrides.every(o=>zones.some(z=>z.id===o.zoneId)&&price(o.value)!==null)&&
+    new Set(exceptions.map(z=>z.countries[0])).size===exceptions.length&&
+    exceptions.every(z=>z.countries[0]!==domesticCountry)&&
+    (unit==="sats"||!state.stale);
+  function editZone(id,patch){setDraft(d=>({...d,zones:d.zones.map(z=>z.id===id?{...z,...patch}:z)}))}
+  function setRate(z,defaults,value){
+    if(z)editZone(z.id,{value});
+    else if(value!=="")setDraft(d=>({...d,zones:[...d.zones,{...defaults,value}]}));
+  }
+  function removeZone(id){
+    if(overrides.some(o=>o.zoneId===id)&&!window.confirm(t("Rimuovere anche le eccezioni per prodotto di questa zona?","Remove product overrides for this zone too?")))return;
+    setDraft(d=>({...d,zones:d.zones.filter(z=>z.id!==id),overrides:d.overrides.filter(o=>o.zoneId!==id)}));
+  }
+  function changeCountry(value){
+    setDraft(d=>({...d,domesticCountry:value,zones:d.zones.map(z=>z.id===domestic?.id?{...z,countries:[value]}:z)}));
+  }
+  function countryName(code){return new Intl.DisplayNames([lang],{type:"region"}).of(code)||code}
+  function field(label,z,defaults){
+    return <label key={defaults.id}>{label} ({unitLabel(unit)})
+      <input aria-label={label+" ("+unitLabel(unit)+")"} type="number" min="0" step={unit==="sats"||unit==="JPY"?"1":"0.01"} value={z?.value??""}
+        placeholder={t("Non configurato","Not configured")} onChange={e=>setRate(z,defaults,e.target.value)}/>
+      <small>{z&&price(z.value)!==null?fmt(price(z.value))+" sats":z?t("Verifica l’importo","Check amount"):t("Usa la tariffa di riserva, se presente.","Uses the fallback rate, if present.")}</small>
+    </label>;
+  }
+  function addCountry(){
+    const id="country-"+Date.now();
+    setDraft(d=>({...d,zones:[{id,name:t("Eccezione paese","Country override"),countries:[""],value:""},...d.zones]}));
+  }
+  function addProductOverride(){
+    if(!product||!zone||overrides.some(o=>o.productId===product&&o.zoneId===zone))return;
+    setDraft(d=>({...d,overrides:[...d.overrides,{productId:product,zoneId:zone,value:""}]}));setProduct("");setZone("");
+  }
+  function updateOverride(i,value){setDraft(d=>({...d,overrides:d.overrides.map((o,j)=>j===i?{...o,value}:o)}))}
+  function save(){
+    if(!valid||!changed)return;
+    // Preserve the saved ordering; newly added country exceptions take precedence.
+    if(window.confirm(t("Salvare i costi di spedizione? Gli ordini già creati non cambiano.","Save shipping costs? Existing orders will not change.")))
+      run("save",{...draft,token:state.token,confirm:true});
+  }
   return <section className="vp vp-panel">
-    <h2>{t("Tariffe di spedizione automatiche","Automatic shipping rates")}</h2>
-    <p>{t("Inserisci i costi del corriere nella tua valuta. Il negozio mostra e accetta solo sats. Le tariffe gratuite restano a zero.","Enter carrier costs in your currency. The shop displays and accepts only sats. Free shipping stays at zero.")}</p>
-    <fieldset disabled={disabled}>
-      <label className="vp-check"><input type="checkbox" checked={state.enabled} onChange={e=>run("toggle",{enabled:e.target.checked,revision:state.revision})}/>{t("Abilita conversione spedizioni","Enable shipping conversion")}</label>
-      <p>{state.currency} · {state.latest?"1 BTC = "+format(state.latest.rate)+" "+state.currency+" · "+new Date(state.latest.time).toLocaleString(lang):t("Quotazione non disponibile","Quote unavailable")}</p>
-      {state.stale&&state.enabled&&<p role="alert">{t("Quotazione non disponibile o scaduta. Ricarica prima di convertire.","Missing or stale quote. Reload before converting.")}</p>}
-      <p>{state.active} {t("tariffe automatiche","automatic rates")} · <a href="/admin/dashboard/valuation">{t("Valuta e fonte in Valutazione e prezzi","Currency and feed in Valuation & Pricing")}</a></p>
-      {state.enabled&&<>
-        {!rows.length&&<p>{t("Salva prima le zone nel preset sottostante.","Save your zones in the preset below first.")}</p>}
-        <div className="vp-actions">
-          <button type="button" disabled={state.stale||!rows.length} onClick={()=>selectAll("dynamic",rows.slice(0,500))}>{t("Converti tutte le tariffe (max 500)","Convert all rates (max 500)")}</button>
-          <button type="button" disabled={!state.active} onClick={()=>selectAll("fixed",rows.filter(r=>r.mode==="dynamic").slice(0,500))}>{t("Fissa le tariffe correnti in sats","Freeze current rates in sats")}</button>
-          <button type="button" onClick={()=>run("load")}>{t("Ricarica","Reload")}</button>
-        </div>
-        {rows.filter(r=>!r.productId).map(renderRow)}
-        {rows.some(r=>r.productId)&&<details><summary>{t("Tariffe specifiche per prodotto","Product-specific rates")}</summary>{rows.filter(r=>r.productId).map(renderRow)}</details>}
-        {chosen.length>500&&<p role="alert">{t("Massimo 500 tariffe per conferma.","Up to 500 rates per confirmation.")}</p>}
-        <button type="button" className="vp-save" disabled={!valid} onClick={()=>{
-          if(window.confirm(t("Salvare il backup e applicare le tariffe selezionate?","Back up and apply the selected rates?")))run("convert",{confirm:true,revision:state.revision,rate:state.latest?.rate,rows:chosen.map(r=>({key:r.key,token:r.token,mode:r.mode,amount:r.amount,priceSats:r.next}))});
-        }}>{t("Conferma tariffe","Confirm rates")} · {chosen.length}</button>
-      </>}
-      {state.backups.length>0&&<details><summary>{t("Ripristina tariffe precedenti","Restore previous rates")}</summary>{state.backups.map(b=><button type="button" key={b.id} onClick={()=>{if(window.confirm(t("Ripristinare le tariffe?","Restore rates?")))run("restore",{id:b.id,confirm:true})}}>{new Date(b.created).toLocaleString(lang)} · {b.count} ↶</button>)}</details>}
+    <h2>{t("Tariffe di spedizione","Shipping rates")}</h2>
+    <p>{t("Imposta una sola volta i costi nella tua valuta. Il cliente vedrà soltanto sats, calcolati al momento dell’acquisto.","Set carrier costs once in your currency. Customers see only sats, calculated at checkout.")}</p>
+    <fieldset disabled={busy||dirty}>
+      <div className="vp-grid">
+        <label>{t("Valuta delle spedizioni","Shipping currency")}
+          <select value={unit} onChange={e=>{
+            if(changed&&!window.confirm(t("Cambiare valuta e ricaricare gli importi salvati?","Change currency and reload saved amounts?")))return;
+            run("load",e.target.value);
+          }}><option value="sats">{t("Sats fissi","Fixed sats")}</option>{currencies.map(code=><option key={code} value={code}>{code} · {new Intl.DisplayNames([lang],{type:"currency"}).of(code)}</option>)}</select>
+        </label>
+        <label>{t("Paese domestico","Domestic country")}<select value={domesticCountry} onChange={e=>changeCountry(e.target.value)}>{COUNTRIES.map(c=><option key={c.code} value={c.code}>{c.name}</option>)}</select></label>
+        {field(t("Prezzo domestico","Domestic price"),domestic,{id:"domestic",name:t("Nazionale","Domestic"),countries:[domesticCountry]})}
+      </div>
+      {unit!=="sats"&&<div className="vp-quote">{state.latest&&<b>1 BTC = {fmt(state.latest.rate)} {unit}</b>}<span>{state.latest?new Date(state.latest.time).toLocaleString(lang)+" · "+(state.latest.source==="studio"?t("Simulazione","Simulation"):state.latest.source==="self"?"Mempool · self-hosted":state.latest.source==="kraken"?"Kraken":"Mempool.space"):t("Quotazione non disponibile","Quote unavailable")}</span>
+        {state.stale&&<p role="alert">{t("Quotazione assente o scaduta. Ricarica prima di salvare.","Missing or stale quote. Reload before saving.")}</p>}
+      </div>}
+      <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-3">
+        {groups.map(g=>field(t(...labels[g.key]),g.zone,{id:"ct-"+g.key,name:g.label,countries:g.countries}))}
+      </div>
+      <div className="vp-panel">
+        <div className="vp-actions"><b>{t("Tariffe personalizzate per paese","Country overrides")}</b><button type="button" onClick={addCountry}>{t("Aggiungi paese","Add country")}</button></div>
+        {exceptions.map(z=><div key={z.id} className="vp-grid"><label>{t("Paese","Country")}<select value={z.countries[0]} onChange={e=>editZone(z.id,{countries:[e.target.value],name:e.target.value?countryName(e.target.value):z.name})}><option value="">{t("Seleziona","Select")}</option>{COUNTRIES.filter(c=>c.code!==domesticCountry).map(c=><option key={c.code} value={c.code}>{c.name}</option>)}</select></label>
+          {field(t("Prezzo","Price"),z,z)}<button type="button" onClick={()=>removeZone(z.id)}>{t("Rimuovi","Remove")}</button></div>)}
+        {!exceptions.length&&<p>{t("Nessuna eccezione.","No country overrides.")}</p>}
+      </div>
+      {others.map(z=><div className="vp-grid" key={z.id}>{field(fallback(z)?t("Resto del mondo","Rest of world"):z.name,z,z)}
+        <button type="button" onClick={()=>removeZone(z.id)}>{t("Rimuovi","Remove")}</button></div>)}
+      {!zones.some(fallback)&&<button type="button" onClick={()=>setDraft(d=>({...d,zones:[...d.zones,{id:"all",name:t("Resto del mondo","Rest of world"),countries:["ALL"],value:""}]}))}>{t("Aggiungi tariffa resto del mondo","Add rest of world rate")}</button>}
+      <details className="vp-panel"><summary>{t("Tariffe specifiche per prodotto","Product-specific rates")}</summary>
+        <p>{t("Facoltative: sostituiscono la tariffa della zona per una singola opera. Zero significa spedizione gratuita.","Optional: replace the zone rate for an individual work. Zero means free shipping.")}</p>
+        <div className="vp-grid"><label>{t("Prodotto","Product")}<select value={product} onChange={e=>setProduct(e.target.value)}><option value="">{t("Seleziona","Select")}</option>{state.products.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
+          <label>{t("Zona","Zone")}<select value={zone} onChange={e=>setZone(e.target.value)}><option value="">{t("Seleziona","Select")}</option>{zones.filter(z=>z.countries.every(Boolean)).map(z=><option key={z.id} value={z.id}>{z.name}</option>)}</select></label>
+          <button type="button" disabled={!product||!zone||overrides.some(o=>o.productId===product&&o.zoneId===zone)} onClick={addProductOverride}>{t("Aggiungi","Add")}</button></div>
+        {overrides.map((o,i)=><div className="vp-grid" key={o.productId+"-"+o.zoneId}><b>{state.products.find(p=>p.id===o.productId)?.title} · {zones.find(z=>z.id===o.zoneId)?.name}</b>
+          <label>{t("Costo","Cost")} ({unitLabel(unit)})<input type="number" min="0" step={unit==="sats"||unit==="JPY"?"1":"0.01"} value={o.value} onChange={e=>updateOverride(i,e.target.value)}/><small>{price(o.value)===null?"—":fmt(price(o.value))+" sats"}</small></label>
+          <button type="button" onClick={()=>setDraft(d=>({...d,overrides:d.overrides.filter((_,j)=>i!==j)}))}>{t("Rimuovi","Remove")}</button></div>)}
+      </details>
+      <div className="vp-actions">
+        <button className="vp-save" type="button" disabled={!valid||!changed} onClick={save}>{t("Salva tariffe","Save shipping rates")}</button>
+        <button type="button" onClick={()=>{if(!changed||window.confirm(t("Scartare le modifiche?","Discard changes?")))run("load")}}>{changed?t("Annulla","Cancel"):t("Ricarica","Reload")}</button>
+      </div>
+      {changed&&<p role="status">{t("Modifiche da salvare","Unsaved changes")}</p>}
+      {state.backups.length>0&&<details><summary>{t("Ripristina tariffe precedenti","Restore previous rates")}</summary>{state.backups.map(b=><button type="button" key={b.id} disabled={changed} onClick={()=>{if(window.confirm(t("Ripristinare le tariffe precedenti?","Restore previous rates?")))run("restore",{id:b.id,token:state.token,confirm:true})}}>{new Date(b.created).toLocaleString(lang)} ↶</button>)}</details>}
     </fieldset>
-    {dirty&&<p>{t("Salva prima le modifiche delle preferenze.","Save preference changes first.")}</p>}
+    {dirty&&<p>{t("Salva prima le altre preferenze.","Save other preferences first.")}</p>}
     {message&&<p role="status">{message}</p>}
   </section>;
 }
