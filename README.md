@@ -2,7 +2,7 @@
 
 **Your shop. Your Bitcoin. Your freedom.**
 
-[English](#english) · [Italiano](#italiano) · [Live shop / Negozio](https://isolabellart.it.com)
+[English](#english) · [Italiano](#italiano) · [Live shop / Negozio](https://isolabellart.it.com) · [Interactive demo / Demo interattiva](https://bancarella.isolabellart.it.com/)
 
 ---
 
