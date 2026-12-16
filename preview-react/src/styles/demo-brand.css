@@ -7,7 +7,7 @@
 .bancarella-storefront.site-shell .hero h1{font-family:Arial,Helvetica,sans-serif!important;font-size:clamp(32px,4.5vw,66px)!important;font-weight:800!important;line-height:1.05!important;letter-spacing:-.045em!important}
 .bancarella-storefront.site-shell .hero h1 em{font-family:inherit!important;font-weight:inherit!important;color:var(--copper)!important;font-style:normal!important}
 .bancarella-storefront.site-shell .hero-copy p{color:var(--stone)!important;font-size:clamp(14px,1.6vw,17px)!important}
-.bancarella-storefront.site-shell .hero-art{height:auto!important;aspect-ratio:900/580;min-height:0!important;border-radius:18px!important;background:#27272a!important;overflow:hidden!important}
+.bancarella-storefront.site-shell .hero-art{height:auto!important;aspect-ratio:900/450;min-height:0!important;border-radius:18px!important;background:#27272a!important;overflow:hidden!important}
 .bancarella-storefront.site-shell .hero-art img{object-fit:contain!important;filter:none!important}
 .bancarella-storefront.site-shell .hero-art::after{display:none!important}
 .bancarella-storefront.site-shell .hero-art-caption{display:none!important}
