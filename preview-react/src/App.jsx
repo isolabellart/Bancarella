@@ -1,5 +1,6 @@
 import "./styles/bancarella-original.css";
 import "./styles/bancarella-refinements.css";
+import "./styles/demo-brand.css";
 import React, { lazy, Suspense } from "react";
 import { Routes, Route } from "react-router-dom";
 import { useSettings } from "./store/settings.jsx";

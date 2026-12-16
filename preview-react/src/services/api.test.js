@@ -1,31 +1,25 @@
 import { describe, expect, it } from "vitest";
-import api, { API_BASE, absoluteApiUrl } from "./api.js";
-
-describe("API_BASE", () => {
-  it("defaults to /api in tests", () => {
-    expect(API_BASE).toBe("/api");
-  });
-});
-
-describe("absoluteApiUrl", () => {
-  it("leaves absolute URLs untouched", () => {
-    expect(absoluteApiUrl("https://example.com/x")).toBe("https://example.com/x");
-    expect(absoluteApiUrl("data:image/png;base64,aaa")).toBe("data:image/png;base64,aaa");
-  });
-
-  it("prepends the API base for relative paths", () => {
-    expect(absoluteApiUrl("/hello")).toBe("/api/hello");
-    expect(absoluteApiUrl("hello/world")).toBe("/api/hello/world");
-  });
-
-  it("avoids duplicating /api prefix", () => {
-    expect(absoluteApiUrl("/api/health")).toBe("/api/health");
-  });
-});
-
-describe("api client", () => {
-  it("is configured with the API base and credentials", () => {
-    expect(api.defaults.baseURL).toBe(API_BASE);
-    expect(api.defaults.withCredentials).toBe(true);
-  });
+import api, {absoluteApiUrl} from "./api.js";
+describe("offline public Bancarella demo",()=>{
+ it("contains six purchasable sample products and archive examples",async()=>{
+  const {data}=await api.get("/products");
+  expect(data.filter(p=>p.artworkStatus==="for_sale"&&p.available)).toHaveLength(6);
+  expect(data.some(p=>p.artworkStatus==="sold")).toBe(true);
+  expect(data.filter(p=>p.artworkStatus!=="for_sale").every(p=>p.priceSats===undefined)).toBe(true);
+  expect(new Set(data.map(p=>p.id)).size).toBe(data.length);
+  for(const p of data){expect(p.titleIt).toBeTruthy();expect(absoluteApiUrl(p.mainImage)).toMatch(/^data:image\//);expect((await api.get("/products/"+p.id)).data.id).toBe(p.id);}
+ });
+ it("has Bancarella branding and no live payment configuration",async()=>{
+  const {data}=await api.get("/public-settings");
+  expect(data.storeName).toContain("Bancarella");
+  expect(data.logoDark).toMatch(/^data:image\//);
+  expect(data.lightningAddress).toBe("");
+  expect(data.nostrNpub).toBe("");
+  expect(data.nostrRelays).toEqual([]);
+ });
+ it("rejects external image URLs and writes",async()=>{
+  expect(absoluteApiUrl("https://example.com/x")).toBe("");
+  expect(absoluteApiUrl("/api/hello")).toBe("");
+  for(const method of ["post","put","patch","delete"]) await expect(api[method]("/orders",{})).rejects.toThrow("Offline preview");
+ });
 });

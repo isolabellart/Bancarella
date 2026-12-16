@@ -524,8 +524,8 @@ function BancarellaHeader({
         )}
         <span className="brand-caption">
           {tx(
-            settings.brandCaption || "Original oil paintings",
-            settings.brandCaptionIt || "Dipinti ad olio originali"
+            settings.brandCaption || "Bitcoin e-commerce · Demo",
+            settings.brandCaptionIt || "E-commerce Bitcoin · Demo"
           )}
         </span>
       </Link>

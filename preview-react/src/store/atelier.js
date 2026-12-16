@@ -2,8 +2,8 @@ export const standard = ["home","gallery","about","commissions","search","shippi
 export const initialMenu = standard.map(id => ({ id, hidden: false }));
 export const languages = { en:"English", it:"Italiano", fr:"Français", es:"Español", de:"Deutsch", pt:"Português", nl:"Nederlands" };
 const words = {
-  en:["Home","Paintings","About","Commissions","Search","How shipping works","They loved it!","Your thoughts!","Available","Sold","Archive","Type an artwork name…"],
-  it:["Home","Dipinti","L’artista","Commissioni","Ricerca","Come funziona la spedizione","A loro è piaciuto!","I vostri pensieri!","Disponibili","Venduti","Archivio","Scrivi il titolo di un dipinto…"],
+  en:["Home","Catalog","About","Commissions","Search","How shipping works","They loved it!","Your thoughts!","Available","Sold","Archive","Search products…"],
+  it:["Home","Catalogo","Informazioni","Commissioni","Ricerca","Come funziona la spedizione","A loro è piaciuto!","I vostri pensieri!","Disponibili","Venduti","Archivio","Cerca prodotti…"],
   fr:["Accueil","Catalogue","À propos","Commandes","Rechercher","Livraison","Témoignages","Avis","Disponibles","Vendus","Archives","Rechercher par titre…"],
   es:["Inicio","Catálogo","Acerca de","Encargos","Buscar","Envíos","Testimonios","Comentarios","Disponibles","Vendidos","Archivo","Buscar por título…"],
   de:["Start","Katalog","Über uns","Aufträge","Suche","Versand","Referenzen","Meinungen","Verfügbar","Verkauft","Archiv","Nach Titel suchen…"],

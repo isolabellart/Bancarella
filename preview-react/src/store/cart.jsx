@@ -3,7 +3,7 @@ import api from "../services/api.js";
 
 const Ctx = createContext(null);
 
-const STORAGE_KEY = "cart_v1";
+const STORAGE_KEY = "bancarella_public_demo_cart_v2";
 const CART_VERSION = 4;
 const MAX_QTY = 99;
 const MAX_CART_ITEMS = 24;

@@ -1,3 +1,4 @@
+import { DemoCatalog, DemoFeatures } from "../components/DemoShowcase.jsx";
 import { getArtworkShape } from "../artworkShape.js";
 import { label } from "../store/atelier.js";
 import ArtworkSearch from "../components/ArtworkSearch.jsx";
@@ -172,7 +173,7 @@ export default function Home() {
     if (!query) return [];
     return ordered
       .filter((p) => p.artworkStatus !== "hidden" &&
-        String(p.title || "").toLocaleLowerCase(language === "it" ? "it-IT" : "en-US").includes(query))
+        [p.title,p.titleIt].some(title => String(title || "").toLocaleLowerCase(language === "it" ? "it-IT" : "en-US").includes(query)))
       .slice(0, 5);
   }, [ordered, searchQuery, language]);
 
@@ -283,26 +284,26 @@ export default function Home() {
         <ScrollReveal variant="editorial" className="hero-copy">
           <span className="eyebrow">
             {language === "it"
-              ? settings.heroEyebrowIt || "Un modo più intimo di collezionare"
-              : settings.heroEyebrow || "A quieter kind of collecting"}
+              ? settings.heroEyebrowIt || "Demo interattiva di un negozio Bitcoin"
+              : settings.heroEyebrow || "Interactive Bitcoin shop demo"}
           </span>
 
           <h1>
             {language === "it"
-              ? settings.heroTitleLineIt || "L’arte che custodisce"
-              : settings.heroTitleLine || "Art that holds"}
+              ? settings.heroTitleLineIt || "Il tuo negozio. I tuoi Bitcoin."
+              : settings.heroTitleLine || "Your shop. Your Bitcoin."}
             <br />
             <em>
               {language === "it"
-                ? settings.heroTitleAccentIt || "la luce."
-                : settings.heroTitleAccent || "the light."}
+                ? settings.heroTitleAccentIt || "La tua libertà."
+                : settings.heroTitleAccent || "Your freedom."}
             </em>
           </h1>
 
           <p>
             {language === "it"
-              ? settings.heroDescriptionIt || "Dipinti ad olio originali, realizzati con cura e proposti direttamente. Ogni opera è un pezzo unico, dal mio studio fino a casa tua."
-              : settings.heroDescription || "Original oil paintings, made with care and offered directly. Each artwork is one of a kind, from my studio to your home."}
+              ? settings.heroDescriptionIt || "Esplora un negozio Bitcoin indipendente con prodotti fittizi."
+              : settings.heroDescription || "Explore an independent Bitcoin storefront with fictional products."}
           </p>
 
           <div className="hero-actions">
@@ -311,8 +312,8 @@ export default function Home() {
               className="button-dark"
             >
               {language === "it"
-                ? settings.heroPrimaryCtaLabelIt || "Esplora i dipinti"
-                : settings.heroPrimaryCtaLabel || "Explore paintings"}
+                ? settings.heroPrimaryCtaLabelIt || "Esplora la demo"
+                : settings.heroPrimaryCtaLabel || "Explore the demo"}
               <span aria-hidden="true">↗</span>
             </Link>
 
@@ -321,8 +322,8 @@ export default function Home() {
               className="text-action"
             >
               {language === "it"
-                ? settings.heroSecondaryCtaLabelIt || "Una nota dell’artista"
-                : settings.heroSecondaryCtaLabel || "A note from the artist"}
+                ? settings.heroSecondaryCtaLabelIt || "Cos’è Bancarella"
+                : settings.heroSecondaryCtaLabel || "About Bancarella"}
               <span aria-hidden="true">→</span>
             </Link>
           </div>
@@ -330,22 +331,25 @@ export default function Home() {
 
         <ScrollReveal variant="editorial" className="hero-art">
           <img
-            src={settings.coverPhoto || `${import.meta.env.BASE_URL}bancarella/studio-atelier.webp`}
+            src={settings.coverPhoto || ""}
             alt={settings.coverPhoto ? (language==="it" ? settings.heroPhotoCaptionIt : settings.heroPhotoCaption) : language === "it"
-              ? "L’artista nel suo atelier"
-              : "The artist in his atelier"}
+              ? "Negozio Bitcoin Bancarella"
+              : "Bancarella Bitcoin storefront"}
             fetchPriority="high"
           />
           <div className="hero-art-caption">
             <span>{language === "it"
-              ? (settings.heroPhotoCaptionIt ?? "Nell’atelier · Genova")
-              : (settings.heroPhotoCaption ?? "In the atelier · Genoa")}</span>
+              ? (settings.heroPhotoCaptionIt ?? "Commercio indipendente")
+              : (settings.heroPhotoCaption ?? "Independent commerce")}</span>
             <span>{language === "it"
-              ? (settings.heroPhotoSignatureIt ?? "ISOLABELLART")
-              : (settings.heroPhotoSignature ?? "ISOLABELLART")}</span>
+              ? (settings.heroPhotoSignatureIt ?? "BANCARELLA")
+              : (settings.heroPhotoSignature ?? "BANCARELLA")}</span>
           </div>
         </ScrollReveal>
       </section>
+
+      {!loading && !loadError && <DemoCatalog products={available} language={language} />}
+      <DemoFeatures language={language} />
 
       {featuredProducts.length > 0 && !loading && !loadError && (
         <section className="selected-section">
@@ -359,8 +363,8 @@ export default function Home() {
                 </span>
                 <h2>
                   {label(settings?.atelier,language,"selected") || (language === "it"
-                    ? <>Opere <em>selezionate</em></>
-                    : <>Selected <em>artwork</em></>)}
+                    ? <>Prodotti <em>in evidenza</em></>
+                    : <>Featured <em>products</em></>)}
                 </h2>
               </div>
             </ScrollReveal>
@@ -373,8 +377,8 @@ export default function Home() {
                 : { duration: 0.7, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
             >
               {language === "it"
-                ? "Uno sguardo più vicino alle opere, prima di entrare nella collezione."
-                : "A closer look at the artworks before entering the collection."}
+                ? "Uno sguardo ai prodotti dimostrativi in evidenza."
+                : "A closer look at featured sample products."}
             </motion.p>
           </div>
 
@@ -418,11 +422,11 @@ export default function Home() {
                 className="selected-title-link"
                 to={`/product/${featuredProduct.id}`}
               >
-                <h3>{featuredProduct.title || featuredProduct.name}</h3>
+                <h3>{language === "it" ? featuredProduct.titleIt || featuredProduct.title : featuredProduct.title || featuredProduct.name}</h3>
               </Link>
 
               <p>{stripMarkdown(
-                featuredProduct.longDescription ||
+                (language === "it" && featuredProduct.longDescriptionIt) || featuredProduct.longDescription ||
                 featuredProduct.description ||
                 featuredProduct.subtitle || ""
               )}</p>
@@ -448,8 +452,8 @@ export default function Home() {
                 to={`/product/${featuredProduct.id}`}
               >
                 {language === "it"
-                  ? settings?.purchaseArtworkLabelIt || "Acquista l'opera"
-                  : settings?.purchaseArtworkLabel || "Purchase artwork"}
+                  ? settings?.purchaseArtworkLabelIt || "Aggiungi al carrello"
+                  : settings?.purchaseArtworkLabel || "Add to cart"}
                 <svg width="16" height="16" viewBox="0 0 24 24"
                   fill="none" stroke="currentColor"
                   strokeWidth="1.6" aria-hidden="true">
@@ -471,7 +475,7 @@ export default function Home() {
         const suffix = it ? "It" : "";
 
         const eyebrow = settings["shippingEyebrow" + suffix] ?? (
-          it ? "Dal mio studio a casa tua" : "From my studio to your home"
+          it ? "Esempio di gestione spedizioni" : "Example shipping workflow"
         );
 
         const title = settings["shippingTitle" + suffix] ?? (
@@ -558,8 +562,8 @@ export default function Home() {
           : (settings.manifestoQuote || "");
 
         const signature = it
-          ? (settings.manifestoSignatureIt ?? "ISOLABELLART")
-          : (settings.manifestoSignature ?? "ISOLABELLART");
+          ? (settings.manifestoSignatureIt ?? "BANCARELLA")
+          : (settings.manifestoSignature ?? "BANCARELLA");
 
         return quote.trim() ? (
           <section className="manifesto">
@@ -582,7 +586,7 @@ export default function Home() {
         </div>
 
         <Link className="button-light" to="/commissions">
-          {language === "it" ? "Contattami" : "Get in touch"}
+          {language === "it" ? "Contattaci" : "Get in touch"}
           <svg width="16" height="16" viewBox="0 0 24 24"
             fill="none" stroke="currentColor"
             strokeWidth="1.7" strokeLinecap="round"
