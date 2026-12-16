@@ -107,7 +107,7 @@ export default function Gallery() {
 
     return ordered
       .filter((p) =>
-        String(p.title || "").toLocaleLowerCase(locale).includes(query)
+        [p.title,p.titleIt].some(title => String(title || "").toLocaleLowerCase(locale).includes(query))
       )
       .slice(0, 5);
   }, [ordered, searchQuery, isItalian]);
@@ -130,21 +130,21 @@ export default function Gallery() {
           </h1>
           <p className="mt-3 opacity-70 bc-editorial-caption">
             {label(a,language,"gallerySubtitle") || (isItalian
-              ? "Opere originali e le loro storie."
-              : "Original artworks and their stories.")}
+              ? "Prodotti dimostrativi e relativi dettagli."
+              : "Sample products and their details.")}
           </p>
         </header>
       </ScrollReveal>
 
       {loading ? (
         <p className="py-8 text-center opacity-70" role="status">
-          {isItalian ? "Caricamento dipinti…" : "Loading paintings…"}
+          {isItalian ? "Caricamento prodotti…" : "Loading products…"}
         </p>
       ) : loadError ? (
         <p className="py-8 text-center opacity-70" role="alert">
           {isItalian
-            ? "Impossibile caricare i dipinti. Riprova più tardi."
-            : "Unable to load paintings. Please try again later."}
+            ? "Impossibile caricare i prodotti. Riprova più tardi."
+            : "Unable to load products. Please try again later."}
         </p>
       ) : (
         <>
@@ -152,7 +152,7 @@ export default function Gallery() {
             <div
               className="bc-catalog-toolbar"
               role="group"
-              aria-label={isItalian ? "Categorie dei dipinti" : "Painting categories"}
+              aria-label={isItalian ? "Categorie dei prodotti" : "Product categories"}
             >
               {Object.entries(labels).map(([value, label]) => (
                 <button
@@ -177,8 +177,8 @@ export default function Gallery() {
                   onClick={() => setShowCatalogFilters((open) => !open)}
                   aria-expanded={showCatalogFilters}
                   className="bc-catalog-icon"
-                  aria-label={isItalian ? "Filtra dipinti" : "Filter paintings"}
-                  title={isItalian ? "Filtra dipinti" : "Filter paintings"}
+                  aria-label={isItalian ? "Filtra prodotti" : "Filter products"}
+                  title={isItalian ? "Filtra prodotti" : "Filter products"}
                 >
                   <svg width="24" height="24" viewBox="0 0 24 24"
                     fill="none" stroke="currentColor"
@@ -292,10 +292,10 @@ export default function Gallery() {
             <p className="py-8 text-center opacity-60">
               {catalogSection === "available"
                 ? (isItalian
-                  ? "Nessun dipinto attualmente disponibile."
-                  : "No artworks are currently available for sale.")
+                  ? "Nessun prodotto attualmente disponibile."
+                  : "No products are currently available.")
                 : catalogSection === "sold"
-                  ? (isItalian ? "Non ci sono ancora dipinti venduti." : "No sold paintings yet.")
+                  ? (isItalian ? "Non ci sono ancora prodotti venduti." : "No sold products yet.")
                   : (isItalian ? "L’archivio è vuoto." : "The archive is currently empty.")}
             </p>
           )}

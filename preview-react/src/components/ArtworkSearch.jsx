@@ -23,8 +23,8 @@ export default function ArtworkSearch({
       className="search-panel catalog-search-panel"
       role="search"
       aria-label={tx(
-        "Search paintings by title",
-        "Cerca dipinti per titolo"
+        "Search products by title",
+        "Cerca prodotti per titolo"
       )}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
@@ -36,8 +36,8 @@ export default function ArtworkSearch({
       <div className="search-panel-inner">
         <label htmlFor={inputId}>
           {tx(
-            "Search by artwork title",
-            "Cerca per titolo del dipinto"
+            "Search by product title",
+            "Cerca per titolo del prodotto"
           )}
         </label>
 
@@ -49,8 +49,8 @@ export default function ArtworkSearch({
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
             placeholder={hint || tx(
-              "Type an artwork name…",
-              "Scrivi il titolo di un dipinto…"
+              "Search products…",
+              "Cerca prodotti…"
             )}
             autoComplete="off"
           />
@@ -79,13 +79,13 @@ export default function ArtworkSearch({
           <div className="search-suggestions">
             {loading ? (
               <p role="status">
-                {tx("Loading paintings…", "Caricamento dipinti…")}
+                {tx("Loading products…", "Caricamento prodotti…")}
               </p>
             ) : loadError ? (
               <p role="status">
                 {tx(
-                  "Unable to load paintings.",
-                  "Impossibile caricare i dipinti."
+                  "Unable to load products.",
+                  "Impossibile caricare i prodotti."
                 )}
               </p>
             ) : results.length ? (
@@ -95,17 +95,17 @@ export default function ArtworkSearch({
                   to={`/product/${encodeURIComponent(work.id)}`}
                   className="bc-search-result"
                 >
-                  <span>{work.title}</span>
+                  <span>{language === "it" ? work.titleIt || work.title : work.title}</span>
                   <small>
-                    {tx("View artwork", "Apri dipinto")}
+                    {tx("View product", "Apri prodotto")}
                   </small>
                 </Link>
               ))
             ) : (
               <p role="status">
                 {tx(
-                  "No matching paintings. Try another word.",
-                  "Nessun dipinto trovato. Prova un’altra parola."
+                  "No matching products. Try another word.",
+                  "Nessun prodotto trovato. Prova un’altra parola."
                 )}
               </p>
             )}

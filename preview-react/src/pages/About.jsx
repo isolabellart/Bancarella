@@ -127,8 +127,8 @@ export default function About() {
 
       <p className="page-intro">
         {tx(
-          s.aboutIntro ?? "A personal space for the story, practice and point of view behind IsolabellArt.",
-          s.aboutIntroIt ?? "Uno spazio personale per raccontare la storia, la ricerca e lo sguardo dietro IsolabellArt."
+          s.aboutIntro ?? "A personal space for the story, practice and point of view behind Bancarella.",
+          s.aboutIntroIt ?? "Uno spazio personale per raccontare la storia, la ricerca e lo sguardo dietro Bancarella."
         )}
       </p>
 
@@ -139,7 +139,7 @@ export default function About() {
           {s.aboutImage && (
             <div className="about-image">
               <img src={s.aboutImage}
-                alt={tx("Portrait of the artist", "Ritratto dell’artista")}
+                alt={tx("Bancarella demo workspace", "Spazio di lavoro della demo Bancarella")}
                 loading="lazy" decoding="async"/>
             </div>
           )}

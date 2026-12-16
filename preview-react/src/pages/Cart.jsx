@@ -37,7 +37,7 @@ export default function Cart() {
         <div className="empty-cart">
           {tx("Your selection is waiting.", "La tua selezione ti aspetta.")}{" "}
           <Link to="/gallery" className="text-action">
-            {tx("Browse paintings", "Sfoglia i dipinti")} →
+            {tx("Browse products", "Sfoglia i prodotti")} →
           </Link>
         </div>
       ) : (
@@ -63,7 +63,7 @@ export default function Cart() {
                     {img ? (
                       <img src={img} alt="" className="w-full h-full object-contain" loading="lazy" />
                     ) : (
-                      <div className="bc-cart-placeholder">{tx("Artwork", "Opera")}</div>
+                      <div className="bc-cart-placeholder">{tx("Product", "Prodotto")}</div>
                     )}
                   </div>
                   <div className="bc-cart-description">
@@ -95,7 +95,7 @@ export default function Cart() {
                         )}
                       </div>
                     ) : (
-                      <small>{it.product.isUnique ? tx("Unique artwork", "Opera unica") : tx("Quantity", "Quantità") + ": " + it.qty}</small>
+                      <small>{it.product.isUnique ? tx("Unique item", "Pezzo unico") : tx("Quantity", "Quantità") + ": " + it.qty}</small>
                     )}
                   </div>
                   <div className="bc-cart-line-total">

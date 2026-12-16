@@ -228,7 +228,7 @@ export default function ProductDetail() {
               <button
                 type="button"
                 className="artwork-detail-v2__image-button"
-                aria-label={tx("Enlarge artwork", "Ingrandisci il dipinto")}
+                aria-label={tx("Enlarge product image", "Ingrandisci il prodotto")}
                 onClick={() => {
                   setZoom(1);
                   setLightbox(true);
@@ -286,7 +286,7 @@ export default function ProductDetail() {
           )}
         </div>
         <div className="artwork-detail-v2__content">
-          <span className="eyebrow">ISOLABELLART</span>
+          <span className="eyebrow">BANCARELLA · DEMO</span>
           <motion.h1
             key={p.id}
             initial={reduce ? false : { opacity: 0, y: 8 }}
@@ -294,9 +294,9 @@ export default function ProductDetail() {
             transition={reduce ? { duration: 0 } : { duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
             className="bc-detail-title"
           >
-            {p.title}
+            {language === "it" ? p.titleIt || p.title : p.title}
           </motion.h1>
-          {p.subtitle && <div className="bc-detail-subtitle">{p.subtitle}</div>}
+          {p.subtitle && <div className="bc-detail-subtitle">{language === "it" ? p.subtitleIt || p.subtitle : p.subtitle}</div>}
           {isForSale && (
             <div className="artwork-detail-v2__price">
 
@@ -328,7 +328,7 @@ export default function ProductDetail() {
           )}
 
           <p className="bc-detail-description whitespace-pre-wrap">
-            {p.longDescription || p.description}
+            {language === "it" ? p.longDescriptionIt || p.longDescription || p.description : p.longDescription || p.description}
           </p>
 
           <div className="mt-8 flex flex-col gap-2">
@@ -340,8 +340,8 @@ export default function ProductDetail() {
               }}
             >
               {tx(
-                remoteSettings?.purchaseArtworkLabel?.trim() || "Purchase artwork",
-                remoteSettings?.purchaseArtworkLabelIt?.trim() || "Acquista l'opera"
+                remoteSettings?.purchaseArtworkLabel?.trim() || "Add to cart",
+                remoteSettings?.purchaseArtworkLabelIt?.trim() || "Aggiungi al carrello"
               )}
               <svg width="16" height="16" viewBox="0 0 24 24"
                 fill="none" stroke="currentColor"

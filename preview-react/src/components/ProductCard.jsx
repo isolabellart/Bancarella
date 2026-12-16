@@ -55,7 +55,7 @@ export default function ProductCard({ p }) {
 
   const shape = getArtworkShape(p);
 
-  const title = p.title || tx("Untitled", "Senza titolo");
+  const title = (language === "it" ? p.titleIt || p.title : p.title) || tx("Untitled", "Senza titolo");
 
   if (artworkStatus === "hidden") return null;
 
@@ -105,7 +105,7 @@ export default function ProductCard({ p }) {
         <span className="art-meta">
           <strong>{title}</strong>
 
-          {p.subtitle && <small>{p.subtitle}</small>}
+          {p.subtitle && <small>{language === "it" ? p.subtitleIt || p.subtitle : p.subtitle}</small>}
 
           <span className="art-meta-bottom">
             <span>{dimensions}</span>
