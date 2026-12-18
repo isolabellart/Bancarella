@@ -234,6 +234,7 @@ async function appendToSent(rawBuffer) {
  * Also (optionally) appends to the Sent mailbox via IMAP.
  */
 export async function sendOrderStatusEmail(order, status) {
+  if (order?.status==="PAYMENT_REVIEW") return;
   let deliveryKey;
   let claimed = false;
 

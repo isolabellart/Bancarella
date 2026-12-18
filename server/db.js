@@ -1540,7 +1540,55 @@ function normalizeProductRow(row, { includeImages = false } = {}) {
 import {installQueue, deliveryWorker} from "./order-delivery.js";
 installQueue(db);
 export const createOrderDelivery = options=>deliveryWorker({...options,db,orderById:id=>Orders.get(id)});
+// Every committed PENDING order is a durable reservation, including pre-upgrade orders.
+// BEGIN IMMEDIATE serializes both reservation and settlement across SQLite connections.
+// Never keep a writer lock across provider I/O.
+db.exec(`CREATE INDEX IF NOT EXISTS active_reservations ON orders(status,createdAt);
+  CREATE TABLE IF NOT EXISTS payment_receipts (
+    orderId TEXT PRIMARY KEY REFERENCES orders(id), receivedAt INTEGER NOT NULL,
+    amountSats INTEGER NOT NULL, allocation TEXT NOT NULL, previousStatus TEXT NOT NULL
+  )`);
+function hasStock(items, except = "") {
+  const demand = new Map();
+  for (const {productId,qty=1} of items) {
+    if (!productId || !Number.isSafeInteger(qty) || qty < 1) return false;
+    demand.set(productId,(demand.get(productId)||0)+qty);
+  }
+  for (const row of db.prepare("SELECT items FROM orders WHERE status='PENDING' AND id<>?").iterate(except)) {
+    for (const {productId,qty=1} of JSON.parse(row.items)) {
+      if (demand.has(productId)) demand.set(productId,demand.get(productId)+Number(qty));
+    }
+  }
+  for (const [id,qty] of demand) {
+    const p = Products.get(id,{includeImages:false});
+    if (!Number.isSafeInteger(qty) || !p?.available || p.hidden || p.artworkStatus !== "for_sale" ||
+        qty > (p.isUnique ? 1 : (p.quantityAvailable ?? Infinity))) return false;
+  }
+  return true;
+}
+
 export const Orders = {
+  reserve(payload) {
+    return db.transaction(()=>{
+      if (!hasStock(payload.items)) throw Error("STOCK_RESERVED");
+      return this.create(payload);
+    }).immediate();
+  },
+  attachInvoice(id, invoice) {
+    return db.transaction(()=>{
+      if (!invoice.paymentHash || this.byPaymentHash(invoice.paymentHash)) throw Error("Invoice reference conflict");
+      const result=db.prepare(`UPDATE orders SET paymentHash=?, paymentRequest=?, lnurlVerifyUrl=?, lnurlExpiresAt=?
+        WHERE id=? AND status='PENDING' AND paymentHash IS NULL`).run(invoice.paymentHash,
+        invoice.paymentRequest||"",invoice.verifyUrl||"",invoice.expiresAt||0,id);
+      if (!result.changes) throw Error("Invoice no longer pending");
+      return this.get(id);
+    }).immediate();
+  },
+  lateOnchain(after) {
+    return db.prepare(`SELECT rowid AS cursor,* FROM orders WHERE rowid>? AND status IN ('FAILED','EXPIRED')
+      AND onchainProvider='xpub' AND onchainAddress<>'' ORDER BY rowid LIMIT 8`)
+      .all(after).map(normalizeOrderRow);
+  },
   all() {
     return db
       .prepare(`SELECT * FROM orders ORDER BY createdAt DESC`)
@@ -1739,15 +1787,14 @@ export const Orders = {
     if (status === "PAID") return settlePayment(() => this.get(id));
     const cur = this.get(id);
     if (!cur) return null;
+    if (cur.status === "PAYMENT_REVIEW") throw Error("Reconciliation required");
     const courier = (extras.courier !== undefined) ? String(extras.courier || "") : cur.courier || "";
     const tracking = (extras.tracking !== undefined) ? String(extras.tracking || "") : cur.tracking || "";
     db.prepare(`UPDATE orders SET status=?, courier=?, tracking=? WHERE id=?`)
       .run(status, courier, tracking, id);
     return this.get(id);
   },
-  remove(id) {
-    db.prepare(`DELETE FROM orders WHERE id=?`).run(id);
-  },
+
   // The provider may reply after a different watcher confirmed payment.
   // Keep the payment reference for reconciliation and never undo a settlement.
   finishPending(id, status) {
@@ -1767,10 +1814,13 @@ function settlePayment(find) {
   return db.transaction(() => {
     const current = find();
     if (!current) return null;
-    const changed = db.prepare(`UPDATE orders SET status='PAID' WHERE id=?
-      AND upper(status) NOT IN ('PAID','PREPARATION','SHIPPED')`).run(current.id).changes === 1;
+    if (!["PENDING","EXPIRED","FAILED"].includes(current.status)) return {...current,__justPaid:false};
+    const changed = hasStock(current.items,current.id);
+    db.prepare("INSERT INTO payment_receipts VALUES(?,?,?,?,?)").run(
+      current.id,now(),current.totalSats,changed?"allocated":"review",current.status);
+    db.prepare("UPDATE orders SET status=? WHERE id=?").run(changed?"PAID":"PAYMENT_REVIEW",current.id);
     if (changed) {
-      for (const item of current.items || []) Products.consumeStock(item.productId, item.qty || 1);
+      for (const item of current.items) Products.consumeStock(item.productId,item.qty || 1);
     }
     return { ...Orders.get(current.id), __justPaid: changed };
   }).immediate();
