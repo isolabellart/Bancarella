@@ -224,7 +224,7 @@ export default function Checkout() {
     setInv(null);
     setShowPay(false);
     clearActivePayment();
-    const msg = r === "FAILED"
+    const msg = r === "PAYMENT_REVIEW" ? tx("Payment received. Contact the shop. Do not pay again.","Pagamento ricevuto. Contatta il negozio. Non pagare di nuovo.") : r === "FAILED"
       ? tx("Payment failed. You can create a new payment request.", "Pagamento non riuscito. Puoi creare una nuova richiesta.")
       : tx("Invoice expired. You can safely create a new one.", "Fattura scaduta. Puoi crearne una nuova.");
     alert(msg);
@@ -272,7 +272,7 @@ export default function Checkout() {
             const paidRef = inv.paymentHash || onchainId || paymentId;
             return handlePaid(paidRef);
           }
-          if (st === "EXPIRED" || st === "FAILED") return handleExpired(st);
+          if (st === "PAYMENT_REVIEW" || st === "EXPIRED" || st === "FAILED") return handleExpired(st);
         } catch {}
         if (!disposed && !resolvedRef.current) {
           fallbackTimer = setTimeout(poll, isOnchain ? 5000 : 3000);
@@ -299,7 +299,7 @@ export default function Checkout() {
             const paidRef = inv.paymentHash || inv.onchainId || inv.onchainSwapId || inv.swapId || inv.orderId || paymentId;
             handlePaid(paidRef);
           }
-          if (st === "EXPIRED" || st === "FAILED") handleExpired(st);
+          if (st === "PAYMENT_REVIEW" || st === "EXPIRED" || st === "FAILED") handleExpired(st);
         } catch {}
       };
       es.onerror = () => {
