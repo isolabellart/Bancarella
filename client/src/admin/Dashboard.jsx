@@ -6,6 +6,8 @@ import AsyncButton from "../components/AsyncButton.jsx";
 import { useAdminI18n } from "./i18n.jsx";
 
 const paths = {
+  security:"M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3",
+  backup:"M4 16v4h16v-4 M12 3v12m-5-5 5 5 5-5",
   overview:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   products:"M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5 M12 12v10",
   orders:"M5 8h14l2 13H3z M9 10V6a3 3 0 0 1 6 0v4",
@@ -34,7 +36,7 @@ export default function Dashboard({ theme, toggle }) {
   const { t, lang, choose } = useAdminI18n();
   const links = [["overview","Panoramica","Overview"],["products","Catalogo","Catalogue"],
     ["orders","Ordini","Orders"],["settings","La vetrina","Storefront"],
-    ["services","Servizi","Services"],["preferences","Preferenze","Preferences"]];
+    ["services","Servizi","Services"],["preferences","Preferenze","Preferences"],["security","Sicurezza","Security"],["backup","Backup e ripristino","Backup & Restore"]];
   return <div className="desk">
     <header className="desk-top">
       <Link to="/admin/dashboard" className="wordmark">

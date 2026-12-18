@@ -1,3 +1,4 @@
+import {recoveryRoutes} from "./recovery-routes.js";
 import { discoveryPolicy, publicOrigin, readablePage } from "./discovery.js";
 import { addImageProportions } from "./image-proportions.js";
 import "dotenv/config";
@@ -18,10 +19,10 @@ import { buildNip05Response } from "./nip05-identities.js";
 import { createNip05ResolutionCache } from "./nip05-cache.js";
 
 import { makeCors, sessions, logger, requireAdmin } from "./middleware.js";
-import { createAdminLoginLimiter } from "./admin-login-limiter.js";
+import { adminSecurity } from "./admin-security.js";
 import { guestContact } from "./order-delivery.js";
 import { registerValuation, pricingError } from "./valuation.js";
-import { Pricing, createOrderDelivery, Products, Orders, Settings, Zoom, ProductImages, ProductNostrPosts, NostrCarts, DEFAULT_TEASER_HASHTAGS, validDescriptionTranslations } from "./db.js";
+import { db, Pricing, createOrderDelivery, Products, Orders, Settings, Zoom, ProductImages, ProductNostrPosts, NostrCarts, DEFAULT_TEASER_HASHTAGS, validDescriptionTranslations } from "./db.js";
 import { isEurope } from "./countries.js";
 import { makeId, now } from "./utils.js";
 
@@ -77,7 +78,7 @@ const resolvePublicNostrPubkey = createNip05ResolutionCache(resolveToPubkey, {
 });
 
 const app = express();
-const adminLoginLimiter = createAdminLoginLimiter();
+
 // Disable ETag generation to avoid 304s on status endpoints (we rely on fresh payloads)
 app.set("etag", false);
 const TEST_MODE = process.env.NODE_ENV === "test";
@@ -154,7 +155,7 @@ const ONCHAIN_INVOICE_EXPIRES_IN = Math.max(600, Number(process.env.ONCHAIN_INVO
 const ADMIN_PIN = process.env.ADMIN_PIN || "1234";
 const SESSION_SECRET = process.env.SESSION_SECRET || "change_me";
 if (process.env.NODE_ENV === "production" && !PREVIEW_MODE &&
-    (ADMIN_PIN === "1234" || !ADMIN_PIN.trim() || SESSION_SECRET.trim().length < 32)) {
+    ((!process.env.ADMIN_PIN_HASH && (ADMIN_PIN === "1234" || !ADMIN_PIN.trim())) || SESSION_SECRET.trim().length < 32)) {
   throw Error("Configure a private ADMIN_PIN and a random SESSION_SECRET of at least 32 characters");
 }
 const ADMIN_LANG = (() => {
@@ -259,6 +260,8 @@ const siteOrigin = publicOrigin(process.env.PUBLIC_SITE_ORIGIN, CORS_ORIGIN);
 discoveryPolicy(app, {preview: PREVIEW_MODE || DEV, origin:siteOrigin, catalog:Products.publicIndex});
 app.use(makeCors(CORS_ORIGIN));
 app.use(sessions(SESSION_SECRET));
+const security=adminSecurity(db,{pin:ADMIN_PIN,secret:SESSION_SECRET,shop:()=>String(Settings.getAll().storeName||"Admin")});
+app.use(security.guard);
 const parseJson = limit => express.json({
   limit,
   verify: (req, res, buf) => {
@@ -268,11 +271,20 @@ const parseJson = limit => express.json({
   }
 });
 const publicJson = parseJson("1mb");
+const privateJson = parseJson("8kb");
+app.use(/^\/api\/admin\/(?:login|second|security|recovery)(?:\/|$)/i,privateJson);
 const adminJson = parseJson("50mb"); // legacy data URLs, never used for binary photo uploads
 app.use((req,res,next) => (req.session?.admin && req.path.startsWith("/api/admin/") ?
   adminJson : publicJson)(req,res,next));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+app.use((err,req,res,next)=>{
+  if(req.path.toLowerCase().startsWith("/api/admin/"))
+    return res.status(err.status===413?413:400).json({error:"Invalid Admin request"});
+  next(err);
+});
 app.use(logger());
+// Re-check after slow request bodies in case an admin revoked the cookie in flight.
+app.use(security.guard);
 
 // Editorial preview is a private, read-only view, not global PREVIEW_MODE.
 app.use((req, res, next) => {
@@ -1583,17 +1595,8 @@ app.put("/api/cart", (req, res) => {
 // ---------------------------------------------------------------------
 // Admin auth
 // ---------------------------------------------------------------------
-app.post("/api/admin/login", adminLoginLimiter.middleware, (req, res) => {
-  const { pin } = req.body || {};
-  if (String(pin || "") !== String(ADMIN_PIN)) {
-    adminLoginLimiter.recordFailure(req);
-    return res.status(401).json({ ok: false, error: "Invalid PIN" });
-  }
-  adminLoginLimiter.reset(req);
-  req.session.admin = true;
-  res.json({ ok: true });
-});
-app.post("/api/admin/logout", (req, res) => { req.session = null; res.json({ ok: true }); });
+security.register(app);
+recoveryRoutes(app,db,security,{studio:TEST_MODE && process.env.STUDIO_PRICING==="true"});
 app.get("/api/admin/me", (req, res) => res.json({ loggedIn: !!req.session?.admin, lang: ADMIN_LANG }));
 app.get("/api/admin/config", (req, res) => res.json({ lang: ADMIN_LANG }));
 
@@ -1616,7 +1619,16 @@ app.get("/api/admin/overview", requireAdmin, (req, res) => {
 });
 registerValuation(app,requireAdmin,Pricing,!PREVIEW_MODE && (!TEST_MODE || process.env.STUDIO_PRICING === "true"));
 app.get("/api/admin/settings", requireAdmin, (req, res) => res.json({ ...Settings.getAll(), shippingValuationActive:Pricing.shipping.active(), shippingAutomatic:Pricing.shipping.enabled(), nostrShopPubkey: getShopPubkey() }));
-app.put("/api/admin/settings", requireAdmin, (req, res, next) => {
+app.put("/api/admin/settings",requireAdmin,(req,res,next)=>{
+  if(!Object.hasOwn(req.body||{},"lightningAddress")||req.body.lightningAddress===Settings.getAll().lightningAddress)return next();
+  const checks=security.stepUp("tips");
+  function run(){const check=checks.shift(); if(!check)return next();return Promise.resolve(check(req,res,run)).catch(next)}
+  return run();
+}, (req,res,next)=>{
+  const {pin,code,...settings}=req.body||{};
+  req.body=settings;
+  next();
+}, (req, res, next) => {
   const { atelier, coverPhoto } = req.body || {};
   if (coverPhoto !== undefined && (typeof coverPhoto !== "string" || coverPhoto.length > 4200000 ||
       (coverPhoto && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(coverPhoto)))) {

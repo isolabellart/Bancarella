@@ -4,7 +4,7 @@ import {CONTINENT_GROUPS} from "../client/src/constants/continents.js";
 import assert from "node:assert/strict";
 import { randomBytes, randomInt } from "node:crypto";
 import { once } from "node:events";
-import { lstatSync, mkdirSync, readFileSync, realpathSync, } from "node:fs";
+import { writeFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
@@ -19,7 +19,7 @@ const work = realpathSync(join(import.meta.dirname, ".."));
 const client = join(work, "client");
 const host = "127.0.0.1";
 const origin = "http://127.0.0.1:8080";
-const dir = join(realpathSync(homedir()), "Library", "Application Support", "Bancarella", "Studio-Unified-20261214");
+const dir = join(realpathSync(homedir()), "Library", "Application Support", "Bancarella", "Studio-Recovery-v5");
 const file = join(dir, "shop-studio.sqlite");
 const pin = String(randomInt(10000000, 100000000));
 Object.assign(process.env, {
@@ -58,6 +58,13 @@ if (existing) {
   assert.equal(copy.pragma("integrity_check", { simple: true }), "ok");
   copy.close();
 }
+
+// A Studio PIN changes on every launch. The local TOTP vault key must survive restarts.
+const material=join(dir,"studio.key");
+if (!existing && !stat(material)) writeFileSync(material,randomBytes(32).toString("hex"),{mode:0o600,flag:"wx"});
+assert(stat(material)?.isFile() && stat(material).nlink===1 && !(stat(material).mode & 0o077));
+process.env.ADMIN_TOTP_KEY=readFileSync(material,"utf8");
+assert(/^[a-f0-9]{64}$/.test(process.env.ADMIN_TOTP_KEY));
 
 const { Products, Settings, Zoom } = await import("./db.js");
 if (!existing) {
@@ -123,8 +130,8 @@ app.post("/api/admin/studio-relay",requireAdmin,async (_req,res)=>{
   finally { relayCheck=null; }
 });
 const routes = new Map([
-  ["GET", /^\/api\/(?:health|public\/store-logo|products\/[\w-]+\/zoom\/\d+\/[a-f0-9-]+\/\d+\/\d+\/\d+|products(?:\/[\w-]+(?:\/(?:image|thumb)\/\d+(?:\.\w+)?)?)?|admin\/(?:valuation(?:\/shipping(?:\/preset)?)?|config|me|overview|settings|orders|products(?:\/[\w-]+)?))$/],
-  ["POST", /^\/api\/admin\/(?:valuation\/(?:convert|restore|shipping\/(?:convert|restore|preset\/restore))|studio-relay|artwork|login|logout|products(?:\/reorder)?)$/],
+  ["GET", /^\/api\/(?:health|public\/store-logo|products\/[\w-]+\/zoom\/\d+\/[a-f0-9-]+\/\d+\/\d+\/\d+|products(?:\/[\w-]+(?:\/(?:image|thumb)\/\d+(?:\.\w+)?)?)?|admin\/(?:valuation(?:\/shipping(?:\/preset)?)?|security|config|me|overview|settings|orders|products(?:\/[\w-]+)?))$/],
+  ["POST", /^\/api\/admin\/(?:valuation\/(?:convert|restore|shipping\/(?:convert|restore|preset\/restore))|studio-relay|artwork|login|second|security\/(?:begin|confirm|regenerate|disable|revoke)|recovery\/(?:backup|verify|stage|reminder)|logout|products(?:\/reorder)?)$/],
   ["PUT", /^\/api\/admin\/(?:valuation(?:\/shipping(?:\/preset)?)?|settings|products\/[\w-]+(?:\/nostr\/teaser)?)$/],
   ["DELETE", /^\/api\/admin\/products\/[\w-]+$/]
 ]);

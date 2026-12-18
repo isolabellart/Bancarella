@@ -1,3 +1,4 @@
+import Security from "./Security.jsx";
 import React, { useEffect } from "react";
 import { Routes, Route, useNavigate } from "react-router-dom";
 import Login from "./Login.jsx";
@@ -59,6 +60,8 @@ export default function AdminApp() {
               <Route path="products" element={<Products />} />
               <Route path="products/new" element={<Products create />} />
               <Route path="services" element={<Services />} />
+              <Route path="security" element={<Security key="security" />} />
+              <Route path="backup" element={<Security key="backup" backup />} />
               <Route path="preferences" element={<Settings key="preferences" preferences />} />
               <Route path="orders" element={<Orders />} />
               <Route path="valuation" element={<Valuation />} />

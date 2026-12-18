@@ -1,0 +1,5 @@
+# BCBAK001 · experimental
+
+Binary frame with fixed ASCII magic, random 16-byte salt, random 12-byte IV, AES-256-GCM ciphertext and 16-byte tag. The first 36 bytes are authenticated as AAD. Scrypt derives 32 bytes with N=131072, r=8, p=1. KDF cost is fixed by the reader. No compression. 8 GiB maximum. Reserve temporary space for multiple copies. No client file names, links or archive paths are extracted.
+
+Only after tag verification, read a big-endian uint32 length, UTF-8 manifest under 1 MiB and SQLite online snapshot. The encrypted manifest contains version, edition, environment class, UTC, schema fingerprint, inventory, counts, XPUB counter, statuses, hashes, environment and optional LND certificate. Configuration, certificate and DB have fixed destination names. Database includes images, derived tiles, settings, private credentials and recovery hashes. A staged database invalidates sessions and codes, suspends queued deliveries and blocks normal startup. Trust only your own backups. Authentication proves knowledge of a password, not provenance or safety of a compromised host.

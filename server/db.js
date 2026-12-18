@@ -13,7 +13,13 @@ const ENV_DB_FILE = String(process.env.DB_FILE || "").trim();
 const DB_PATH = ENV_DB_FILE
   ? (path.isAbsolute(ENV_DB_FILE) ? ENV_DB_FILE : path.resolve(__dirname, ENV_DB_FILE))
   : path.join(__dirname, "shop.db");
-const db = new Database(DB_PATH);
+export const db = new Database(DB_PATH);
+// Quarantine even when someone accidentally starts the normal server with a staged DB.
+if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='recovery_state'").get() &&
+    db.prepare("SELECT hold FROM recovery_state WHERE id=1").get()?.hold) {
+  db.close();
+  throw Error("Restored database locked for offline reconciliation");
+}
 db.pragma("foreign_keys = ON");
 const searchKey = value => String(value ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 db.function("artwork_search_key", { deterministic: true }, searchKey);
