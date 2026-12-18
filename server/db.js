@@ -1,3 +1,6 @@
+import {edition} from "./edition.js";
+import {checkEdition} from "./edition-guard.js";
+import {digitalTables} from "./digital.js";
 import Database from "better-sqlite3";
 import {
   parseNip05Identities,
@@ -13,7 +16,14 @@ const ENV_DB_FILE = String(process.env.DB_FILE || "").trim();
 const DB_PATH = ENV_DB_FILE
   ? (path.isAbsolute(ENV_DB_FILE) ? ENV_DB_FILE : path.resolve(__dirname, ENV_DB_FILE))
   : path.join(__dirname, "shop.db");
-const db = new Database(DB_PATH);
+export const db = new Database(DB_PATH);
+// Quarantine even when someone accidentally starts the normal server with a staged DB.
+if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='recovery_state'").get() &&
+    db.prepare("SELECT hold FROM recovery_state WHERE id=1").get()?.hold) {
+  db.close();
+  throw Error("Restored database locked for offline reconciliation");
+}
+checkEdition(db,edition,true);
 db.pragma("foreign_keys = ON");
 const searchKey = value => String(value ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 db.function("artwork_search_key", { deterministic: true }, searchKey);
@@ -1539,6 +1549,7 @@ function normalizeProductRow(row, { includeImages = false } = {}) {
 
 import {installQueue, deliveryWorker} from "./order-delivery.js";
 installQueue(db);
+digitalTables(db);
 export const createOrderDelivery = options=>deliveryWorker({...options,db,orderById:id=>Orders.get(id)});
 export const Orders = {
   all() {
@@ -1725,7 +1736,12 @@ export const Orders = {
     return this.get(id);
   },
   markPaidByHash(paymentHash) {
-    return paymentHash ? settlePayment(() => this.byPaymentHash(paymentHash)) : null;
+    if (!paymentHash) return null;
+    return db.transaction(()=>{
+      const paid=settlePayment(()=>this.byPaymentHash(paymentHash));
+      if(paid?.__justPaid)db.prepare("UPDATE digital_purchases SET granted=? WHERE orderId=? AND granted IS NULL").run(now(),paid.id);
+      return paid;
+    }).immediate();
   },
   markPaidBySwapId(reference) {
     return reference ? settlePayment(() => this.bySwapId(reference)) : null;
