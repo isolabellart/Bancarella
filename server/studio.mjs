@@ -130,8 +130,8 @@ app.post("/api/admin/studio-relay",requireAdmin,async (_req,res)=>{
   finally { relayCheck=null; }
 });
 const routes = new Map([
-  ["GET", /^\/api\/(?:health|public\/store-logo|products\/[\w-]+\/zoom\/\d+\/[a-f0-9-]+\/\d+\/\d+\/\d+|products(?:\/[\w-]+(?:\/(?:image|thumb)\/\d+(?:\.\w+)?)?)?|admin\/(?:valuation(?:\/shipping(?:\/preset)?)?|security|updates|analytics|digital|config|me|overview|settings|orders|products(?:\/[\w-]+)?))$/],
-  ["POST", /^\/api\/admin\/(?:valuation\/(?:convert|restore|shipping\/(?:convert|restore|preset\/restore))|studio-relay|digital(?:\/availability)?|artwork|analytics|login|second|security\/(?:begin|confirm|regenerate|disable|revoke)|recovery\/(?:backup|verify|stage|reminder)|logout|products(?:\/reorder)?)$/],
+  ["GET", /^\/api\/(?:health|public\/store-logo|products\/[\w-]+\/zoom\/\d+\/[a-f0-9-]+\/\d+\/\d+\/\d+|products(?:\/[\w-]+(?:\/(?:image|thumb)\/\d+(?:\.\w+)?)?)?|admin\/(?:valuation(?:\/shipping(?:\/preset)?)?|security|updates|analytics|adoption|digital|config|me|overview|settings|orders|products(?:\/[\w-]+)?))$/],
+  ["POST", /^\/api\/admin\/(?:valuation\/(?:convert|restore|shipping\/(?:convert|restore|preset\/restore))|studio-relay|digital(?:\/availability)?|artwork|analytics|adoption|login|second|security\/(?:begin|confirm|regenerate|disable|revoke)|recovery\/(?:backup|verify|stage|reminder)|logout|products(?:\/reorder)?)$/],
   ["PUT", /^\/api\/admin\/(?:valuation(?:\/shipping(?:\/preset)?)?|settings|products\/[\w-]+(?:\/nostr\/teaser)?)$/],
   ["DELETE", /^\/api\/admin\/products\/[\w-]+$/]
 ]);

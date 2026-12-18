@@ -11,7 +11,8 @@ import {
   rm,
 } from "node:fs/promises";
 import Database from "better-sqlite3";
-import { parse } from "dotenv";
+import { edition } from "./edition.js";
+import { checkEdition } from "./edition-guard.js";
 import {
   makePinHash,
   enrollment,
@@ -21,7 +22,7 @@ import {
   audit,
 } from "./admin-security.js";
 import { privateRoot } from "./recovery-routes.js";
-import { backup, restore } from "./recovery.js";
+import { backup, restore, config as safeConfig } from "./recovery.js";
 process.umask(0o077);
 const [action, file] = process.argv.slice(2);
 const terminal = process.stdin.isTTY && process.stdout.isTTY;
@@ -88,7 +89,7 @@ async function run() {
   ensure(["inspect", "reconcile", "replace-factor"].includes(action));
   const config = resolve(file);
   await owner(config);
-  const e = parse(await readFile(config));
+  const e = safeConfig(await readFile(config));
   ensure(e.DB_FILE && e.SESSION_SECRET?.length >= 32);
   const target = resolve(import.meta.dirname, e.DB_FILE);
   await owner(target);
@@ -104,6 +105,7 @@ async function run() {
   });
   try {
     db.pragma("trusted_schema = OFF");
+    checkEdition(db, edition);
     ensure(
       db.pragma("integrity_check", { simple: true }) === "ok" &&
         !db.pragma("foreign_key_check").length,

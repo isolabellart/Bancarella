@@ -101,17 +101,25 @@ export function adoption(
   return { status, enable, stop, tick };
 }
 
-export function adoptionRoutes(app, db, security) {
-  const client = adoption(db);
+export function adoptionRoutes(app, db, security, options = {}) {
+  const client = adoption(db, options);
+  // Only an explicitly provisioned build may inject a transport.
+  if (options.send) {
+    const timer = setInterval(() => {
+      void client.tick().catch(() => {});
+    }, 60000);
+    timer.unref();
+  }
   const path = "/api/admin/adoption";
   app.get(path, requireAdmin, (_req, res) => res.json(client.status()));
   app.post(path, requireAdmin, security.csrf, async (req, res) => {
     const { choice } = req.body || {};
     if (choice === "stop") client.stop();
     else if (!client.status().available) return res.sendStatus(503);
-    else if (choice === "delete") await client.tick(true);
-    else if (choice === "consent" && !client.status().active)
-      client.enable(false);
+    else if (choice === "delete" && client.status().mayDelete) {
+      if (!(await client.tick(true))) return res.sendStatus(503);
+    } else if (choice === "consent" && !client.status().active)
+      client.enable(client.status().mayDelete);
     else return res.sendStatus(400);
     res.json(client.status());
   });

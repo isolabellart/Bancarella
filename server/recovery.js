@@ -1,3 +1,4 @@
+import { checkEdition } from "./edition-guard.js";
 import { edition, afterRecovery } from "./edition.js";
 import {
   createHash,
@@ -66,7 +67,7 @@ export async function space(dir, needed) {
       stat.bavail * stat.bsize > needed + 64 * LIMIT,
   );
 }
-function config(raw) {
+export function config(raw) {
   const e = parse(raw);
   check(
     (e.ADMIN_PIN_HASH || e.ADMIN_PIN) && e.SESSION_SECRET?.trim().length >= 32,
@@ -126,6 +127,7 @@ async function inputs(studio) {
   return { raw, cert };
 }
 function inventory(db, e) {
+  checkEdition(db, edition);
   db.pragma("trusted_schema = OFF");
   check(
     !db

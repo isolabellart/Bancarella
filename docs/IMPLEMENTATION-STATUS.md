@@ -24,3 +24,13 @@ References checked 2026-12-18
 - https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html
 - https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html
 - https://github.com/advisories/GHSA-rfgr-cjwv-66j6
+
+## 2026-12-18 · Integration rehearsal
+
+PR 37 at 3639b89d641688fb07abfc99e22da644e858e6d2 passed run 50225561037. It reserves stock before invoice creation, retains receipts and holds conflicting late payments for review. Require real provider compatibility checks and a procedure for outstanding invoices before enabling.
+PR 38 at 8ea97339b38b5234f321344f618138df61ec996e includes updates, analytics, participation fixtures and digital goods. 216 server and 100 client tests plus build and Studio passed in the corresponding Linux tree before the edition guard and HTTP probe changes. Separate PRs must also pass combined tests. A rehearsal branch is a test target only.
+
+- Recovery. server/rehearse-recovery.py tested on isolated Linux, 96 synthetic 1 MiB tiles, one paid fixture, MFA. First run of the scenario with compatible client sources present measured 3.19 s for snapshot, 1.62 s for staging and checking bytes, 4.74 s cumulative through scripted reconciliation. The original fixture was deleted. Two independently verified pre-change archives covered reconciliation and local MFA replacement. This does not time DNS, wallet recovery, human review or data created after the last downloaded backup. The backend imports client/src modules. Keep the entire matched source tree.
+- The SQLite edition marker blocks incompatible opens and the offline CLI checks settings before use. A held DB refuses startup. No automatic import into a running instance.
+- Signed frontend slots and packing list exercised via Admin on Linux with ephemeral roots. Backend switching, enduring signing policy and production key bootstrap remain blocked. See UPDATE-SECURITY.md.
+- Local Analytics, voluntary adoption protocol and versioned digital files have independent switches. No adoption transport shipped. No external traffic or payment test. No production deployment. See OWNER-ACTIONS.md for gate checks.

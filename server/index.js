@@ -1,3 +1,4 @@
+import {probeRelease} from "./release-health.js";
 import {registerDigital} from "./digital.js";
 import {edition,pages as editionPages,mountEdition} from "./edition.js";
 import {adoptionRoutes} from "./adoption.js";
@@ -325,7 +326,7 @@ app.use((req, res, next) => {
 
 // Ensure a long-lived buyer client id (per browser) for order history
 app.use((req, res, next) => {
-  if (!req.session.cid) req.session.cid = makeId();
+  if (!req.session.cid) req.session.cid = crypto.randomUUID();
   next();
 });
 
@@ -1609,7 +1610,7 @@ const digitalEnabled=!TEST_MODE&&!PREVIEW_MODE&&PAYMENT_PROVIDER==="lnurl"&&proc
 registerDigital(app,db,security,Orders,{enabled:digitalEnabled,invoice:amount=>createInvoiceSats({amount,memo:"Digital product"})});
 const counts=analytics(app,db,security,{excluded:TEST_MODE||PREVIEW_MODE});
 const baseIndex=DEV?"":loadIndexHtml(path.resolve(__dirname,"../client/dist"));
-const updater=updates(app,db,security,{supported:!DEV&&!PREVIEW_MODE&&edition==="Bancarella",activate:html=>{cachedIndexHtml=html||baseIndex}});
+const updater=updates(app,db,security,{supported:!DEV&&!PREVIEW_MODE,probe:item=>probeRelease(item,Number(PORT)),activate:html=>{cachedIndexHtml=html||baseIndex}});
 recoveryRoutes(app,db,security,{updater,studio:TEST_MODE && process.env.STUDIO_PRICING==="true"});
 app.get("/api/admin/me", (req, res) => res.json({ loggedIn: !!req.session?.admin, lang: ADMIN_LANG }));
 app.get("/api/admin/config", (req, res) => res.json({ lang: ADMIN_LANG }));
@@ -2090,7 +2091,7 @@ app.post("/api/admin/orders/:id/status", requireAdmin, async (req, res) => {
         (before < 0 && paidStates.indexOf(status) > 0)) {
       return res.status(409).json({ error: "Invalid payment transition" });
     }
-    if (db.prepare("SELECT 1 FROM digital_purchases WHERE orderId=?").get(id))return res.sendStatus(409);
+    if (!["lightning","onchain"].includes(existing.paymentMethod) || db.prepare("SELECT 1 FROM digital_purchases WHERE orderId=?").get(id))return res.sendStatus(409);
     const updated = Orders.setStatus(id, status, { courier, tracking });
     if (updated?.__justPaid) notifyPaidOnce(updated);
 

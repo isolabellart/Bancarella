@@ -1,3 +1,4 @@
+import { edition } from "./edition.js";
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { requireAdmin } from "./middleware.js";
@@ -43,7 +44,7 @@ export function verifyPackage(envelope, keys, installed = false) {
   const m = JSON.parse(signed);
   must(
     m.format === 1 &&
-      m.edition === "Bancarella" &&
+      m.edition === edition &&
       m.channel === "stable" &&
       m.api === 1 &&
       m.schema === 1 &&

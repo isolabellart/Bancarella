@@ -1,3 +1,4 @@
+import { edition } from "../edition.js";
 import { it, expect } from "vitest";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { updates, verifyPackage } from "../signed-release.js";
@@ -21,7 +22,7 @@ function pack(changes = {}) {
     api: 1,
     schema: 1,
     migration: "none",
-    edition: "Bancarella",
+    edition,
     channel: "stable",
     sequence: 1,
     notes: "New web",

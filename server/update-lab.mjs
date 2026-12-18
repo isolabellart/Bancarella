@@ -1,3 +1,4 @@
+import { edition } from "./edition.js";
 // Disposable, synthetic update exercise. Never import an operator environment or a signing key.
 import {
   createHash,
@@ -45,7 +46,7 @@ function build(name, overrides) {
     api: 1,
     schema: 1,
     migration: "none",
-    edition: "Bancarella",
+    edition,
     channel: "stable",
     sequence: 1,
     notes: "Studio · B",

@@ -188,6 +188,100 @@ export default function Analytics() {
           </a>
         </>
       )}
+      <Participation />
     </section>
+  );
+}
+
+function Participation() {
+  const { t } = useAdminI18n();
+  const [state, set] = useState(null);
+  const [failed, fail] = useState(false);
+  const [busy, lock] = useState(false);
+  const path = "/admin/adoption";
+  useEffect(() => {
+    api
+      .get(path)
+      .then(({ data }) => set(data))
+      .catch(() => fail(true));
+  }, []);
+  async function choose(choice) {
+    lock(true);
+    fail(false);
+    try {
+      const { csrf } = (await api.get("/admin/security")).data;
+      const response = await api.post(
+        path,
+        { choice },
+        { headers: { "X-BC-CSRF": csrf } },
+      );
+      set(response.data);
+    } catch {
+      fail(true);
+    } finally {
+      lock(false);
+    }
+  }
+  const stamp = (ms) => (ms ? new Date(ms).toISOString() : "—");
+  return (
+    <details>
+      <summary>
+        {t("Aiuta Bancarella a crescere", "Help Bancarella grow")}
+      </summary>
+      <p>
+        {t(
+          "La partecipazione è facoltativa e separata dalle statistiche del negozio. Puoi interromperla in qualsiasi momento.",
+          "Participation is voluntary, separate from shop analytics. Stop at any time.",
+        )}
+      </p>
+      <p>
+        {t(
+          "Il progetto riceverebbe un identificativo casuale, edizione, versione, evento, protocollo, minuto UTC e firma. Nessun dato su clienti, ordini o pagamenti. Il server di destinazione vede temporaneamente l’indirizzo IP.",
+          "The project would receive a random ID, edition, version, event, protocol, UTC minute and signature. No customer, order or payment details. The receiving server temporarily sees the IP address.",
+        )}
+      </p>
+      {state && (
+        <>
+          {!state.available && (
+            <p>
+              {t(
+                "Invio disabilitato in questa versione. Nessuna destinazione attiva.",
+                "Sending disabled in this build. No active destination.",
+              )}
+            </p>
+          )}
+          <p>
+            {t("Consenso", "Consent")} · {stamp(state.consentAt)}
+            <br />
+            {t("Ultimo invio", "Last sent")} · {stamp(state.lastSent)}
+          </p>
+          <label>
+            <input
+              type="checkbox"
+              checked={state.active}
+              disabled={busy || (!state.active && !state.available)}
+              onChange={(e) => choose(e.target.checked ? "consent" : "stop")}
+            />{" "}
+            {t(
+              "Partecipa alle statistiche di adozione",
+              "Share adoption statistics",
+            )}
+          </label>
+          {state.mayDelete && (
+            <button
+              disabled={busy || !state.available}
+              onClick={() => choose("delete")}
+            >
+              {t("Richiedi cancellazione", "Request deletion")}
+            </button>
+          )}
+        </>
+      )}
+      {failed && (
+        <p role="alert">
+          {t("Operazione non confermata", "Action not confirmed")}
+        </p>
+      )}
+    </details>
   );
 }

@@ -1,3 +1,5 @@
+import {edition} from "./edition.js";
+import {checkEdition} from "./edition-guard.js";
 import {digitalTables} from "./digital.js";
 import Database from "better-sqlite3";
 import {
@@ -21,6 +23,7 @@ if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='recovery_state'").get() 
   db.close();
   throw Error("Restored database locked for offline reconciliation");
 }
+checkEdition(db,edition,true);
 db.pragma("foreign_keys = ON");
 const searchKey = value => String(value ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 db.function("artwork_search_key", { deterministic: true }, searchKey);

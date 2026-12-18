@@ -57,3 +57,36 @@ it("opts in explicitly, throttles, backs off, revokes locally and confirms remot
   expect(a.status().mayDelete).toBe(false);
   db.close();
 });
+
+it("keeps the transport off by default, even with an authenticated admin", async () => {
+  const { adoptionRoutes } = await import("../adoption.js");
+  const { default: express } = await import("express");
+  const { default: request } = await import("supertest");
+  const db = new Database(":memory:");
+  const app = express();
+  app.use(express.json(), (req, res, next) => {
+    req.session = { admin: req.get("X-Test") === "yes" };
+    next();
+  });
+  const path = "/api/admin/adoption";
+  adoptionRoutes(app, db, { csrf: (req, res, next) => next() });
+  await request(app).get(path).expect(401);
+  const { body } = await request(app)
+    .get(path)
+    .set("X-Test", "yes")
+    .expect(200);
+  expect(body).toMatchObject({
+    available: false,
+    active: false,
+    consentAt: null,
+  });
+  await request(app)
+    .post(path)
+    .set("X-Test", "yes")
+    .send({ choice: "consent" })
+    .expect(503);
+  expect(
+    db.prepare("SELECT publicId FROM adoption_consent").pluck().get(),
+  ).toBeNull();
+  db.close();
+});

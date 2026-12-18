@@ -200,15 +200,15 @@ export function recoveryRoutes(
               result.utc.replace(/[:.]/g, "-") +
               ".bcbak";
             audit(db, "generated");
-            db.prepare("UPDATE recovery_state SET lastBackup=? WHERE id=1").run(
-              JSON.stringify(result),
-            );
             res.set({
               "Content-Length": String(result.bytes),
               "Content-Disposition": 'attachment; filename="' + name + '"',
               "Content-Type": "application/octet-stream",
             });
             await pipeline(createReadStream(file), res);
+            db.prepare("UPDATE recovery_state SET lastBackup=? WHERE id=1").run(
+              JSON.stringify(result),
+            );
           } else {
             await space(work, req.bundleBytes * 3);
             const path = join(work, "input.bcbak");
