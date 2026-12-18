@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { freshDb } from "./helpers.js";
@@ -141,10 +142,10 @@ describe("HTTP payment regression", () => {
     vi.stubEnv("LIGHTNING_PAYMENT_PROVIDER", "lnurl");
     const verify = vi.fn()
       .mockResolvedValueOnce({ ok: true, json: async () => ({ settled: false }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ settled: true }) });
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ settled: true,preimage:"11".repeat(32) }) });
     vi.stubGlobal("fetch", verify);
     const { app, Orders, Products, product, order } = await setup("", {
-      paymentMethod: "lightning", paymentHash: "aa".repeat(32),
+      paymentMethod: "lightning", paymentHash: createHash("sha256").update(Buffer.alloc(32,17)).digest("hex"),
       onchainId: "", onchainAddress: "", onchainAmountSats: 0,
       lnurlVerifyUrl: "https://example.invalid/receipt", lnurlExpiresAt: Date.now() - 60000
     });

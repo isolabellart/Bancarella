@@ -418,7 +418,7 @@ function ntfyNotifyPaid(order) {
 }
 
 function notifyPaidOnce(order) {
-  if (!order) return;
+  if (!order?.__justPaid) return;
   return ntfyNotifyPaid(order);
 }
 
@@ -2081,6 +2081,8 @@ app.post("/api/admin/orders/:id/status", requireAdmin, async (req, res) => {
     const existing = Orders.get(id);
     if (!existing) return res.status(404).json({ error: "Not found" });
 
+    if (existing.status === "PAYMENT_REVIEW" || (status === "PENDING" && existing.status !== "PENDING"))
+      return res.status(409).json({error:"Reconciliation required"});
     if (status === "SHIPPED" && (!courier || !tracking)) {
       return res.status(400).json({ error: "Courier and tracking are required for SHIPPED" });
     }
@@ -2093,6 +2095,7 @@ app.post("/api/admin/orders/:id/status", requireAdmin, async (req, res) => {
     }
     if (!["lightning","onchain"].includes(existing.paymentMethod) || db.prepare("SELECT 1 FROM digital_purchases WHERE orderId=?").get(id))return res.sendStatus(409);
     const updated = Orders.setStatus(id, status, { courier, tracking });
+    if (updated?.status === "PAYMENT_REVIEW") return res.status(409).json({error:"Reconciliation required"});
     if (updated?.__justPaid) notifyPaidOnce(updated);
 
     // NOSTR DM on status change
@@ -2109,15 +2112,8 @@ app.post("/api/admin/orders/:id/status", requireAdmin, async (req, res) => {
   }
 });
 
-// ✅ Admin delete order (used by client/src/admin/Orders.jsx)
-app.delete("/api/admin/orders/:id", requireAdmin, (req, res) => {
-  try {
-    Orders.remove(req.params.id);
-    res.json({ ok: true });
-  } catch (e) {
-    res.status(400).json({ error: String(e?.message || e) });
-  }
-});
+// Keep payment references available even after expiry.
+app.delete("/api/admin/orders/:id", requireAdmin, (_req,res)=>res.sendStatus(405));
 
 // Products (mutations)
 Zoom.register(app, requireAdmin);
@@ -2460,7 +2456,7 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
     let created;
 
     if (paymentMethod === "onchain") {
-      const pre = Orders.create({
+      const pre = Orders.reserve({
         ...baseOrderPayload,
         paymentHash: null,
         paymentRequest: null,
@@ -2500,12 +2496,12 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
         }
         created = Orders.get(pre.id);
       } catch (e) {
-        Orders.remove(pre.id);
+        Orders.finishPending(pre.id, "FAILED");
         throw e;
       }
     } else {
-      {
-        // Lightning-only (existing flow)
+      const pre=Orders.reserve({...baseOrderPayload,paymentHash:null,paymentRequest:null});
+      try {
         inv = await createInvoiceSats(
           PAYMENT_PROVIDER === "blink"
             ? {
@@ -2541,21 +2537,11 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
                   memo
                 }
         );
+        created=Orders.attachInvoice(pre.id,inv);
+      } catch (error) {
+        Orders.finishPending(pre.id,"FAILED");
+        throw error;
       }
-
-      created = Orders.create({
-        ...baseOrderPayload,
-        paymentHash: inv.paymentHash,
-        paymentRequest: inv.paymentRequest,
-        lnurlVerifyUrl: inv.verifyUrl || "",
-        lnurlExpiresAt: inv.expiresAt || 0,
-        onchainProvider: paymentMethod === "onchain" ? ONCHAIN_PROVIDER : "",
-        onchainAddress: inv.onchainAddress || "",
-        onchainAmountSats: inv.onchainAmountSats || 0,
-        onchainBip21: inv.onchainBip21 || inv.bip21 || "",
-        onchainStatus: paymentMethod === "onchain" ? "UNPAID" : "",
-        onchainExpiresAt: inv.onchainExpiresAt || ""
-      });
     }
 
     const onchainIdOut = inv?.onchainId || inv?.onchainSwapId || created.onchainId || created.onchainSwapId || created.id;
@@ -2578,7 +2564,7 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
     });
   } catch (e) {
     if(e.message==="SHIPPING_CHANGED")return res.status(409).json({error:e.message,shippingSats:e.shippingSats});
-    if (["PRICE_CHANGED","PRICE_UNAVAILABLE"].includes(e.message)) {
+    if (["PRICE_CHANGED","PRICE_UNAVAILABLE","STOCK_RESERVED"].includes(e.message)) {
       return res.status(409).json({error:e.message});
     }
     console.error("create-invoice error:", e?.message || e);
@@ -2715,6 +2701,7 @@ function isPaidOrder(order) {
 async function handleInvoiceStatus(req, res) {
   try {
     const orderForHash = Orders.byPaymentHash(req.params.hash);
+    if (orderForHash?.status==="PAYMENT_REVIEW") return res.json({status:orderForHash.status});
     if (isPaidOrder(orderForHash)) return res.json({ status: "PAID" });
     const args =
       PAYMENT_PROVIDER === "blink"
@@ -2737,6 +2724,7 @@ async function handleInvoiceStatus(req, res) {
 
     if (status === "PAID") {
       const order = Orders.markPaidByHash(req.params.hash);
+      if (order?.status==="PAYMENT_REVIEW") return res.json({status:order.status});
       notifyPaidOnce(order); // << ntfy
       // NOSTR DM on PAID
       try { void dmOrderUpdate(order, "PAID"); } catch {}
@@ -2772,6 +2760,7 @@ async function handleOnchainStatus(req, res) {
       order.onchainProvider || ""
     ).toLowerCase();
 
+    if (order.status==="PAYMENT_REVIEW") return res.json({status:order.status});
     // If order already marked paid, short-circuit
     if (["PAID", "PREPARATION", "SHIPPED"].includes(String(order.status || "").toUpperCase())) {
       return res.json({
@@ -2800,7 +2789,7 @@ async function handleOnchainStatus(req, res) {
 
     if (mappedStatus === "CONFIRMED") {
       const updated =
-        Orders.markPaidBySwapId(swapId) ||
+        Orders.markPaidBySwapId(order.onchainId || order.onchainSwapId || swapId) ||
         Orders.markPaidByHash(order.paymentHash || order.id);
       notifyPaidOnce(updated);
       try { void dmOrderUpdate(updated, "PAID"); } catch {}
@@ -2814,7 +2803,7 @@ async function handleOnchainStatus(req, res) {
       String(persistedOrder?.status || "").toUpperCase()
     );
 
-    const responseStatus = persistedPaid
+    const responseStatus = persistedOrder.status==="PAYMENT_REVIEW" ? persistedOrder.status : persistedPaid
       ? "PAID"
       : mappedStatus === "PAID" ? "PENDING" : mappedStatus;
 
@@ -2883,10 +2872,11 @@ async function handleInvoiceStream(req, res) {
         send({ status: "PAID" });
         return closeAll();
       }
-      send({ status });
-
+      if (status !== "PAID") send({ status });
       if (status === "PAID") {
         const order = Orders.markPaidByHash(paymentHash);
+        if (!order) return closeAll();
+        send({status:order.status==="PAYMENT_REVIEW"?order.status:"PAID"});
         notifyPaidOnce(order); // << ntfy
         try { void dmOrderUpdate(order, "PAID"); } catch {}
         try { await sendOrderStatusEmail(order, "PAID"); } catch {}
@@ -2925,6 +2915,7 @@ async function handleOnchainStream(req, res) {
   res.setHeader("Connection", "keep-alive");
   res.flushHeaders?.();
 
+  if (order.status==="PAYMENT_REVIEW") return res.end('data: {"status":"PAYMENT_REVIEW"}\n\n');
   const isPersistedPaid = () =>
     ["PAID", "PREPARATION", "SHIPPED"].includes(
       String(Orders.get(order.id)?.status || "").toUpperCase()
@@ -2954,11 +2945,15 @@ async function handleOnchainStream(req, res) {
 
   const finalizePaid = async (payload, rawStatus) => {
     const updated =
-      Orders.markPaidBySwapId(swapId) ||
+      Orders.markPaidBySwapId(order.onchainId || order.onchainSwapId || swapId) ||
       Orders.markPaidByHash(order.paymentHash || order.id);
     notifyPaidOnce(updated);
     try { void dmOrderUpdate(updated, "PAID"); } catch {}
     try { await sendOrderStatusEmail(updated, "PAID"); } catch {}
+    if (updated?.status==="PAYMENT_REVIEW") {
+      send({status:updated.status});
+      return closeAll();
+    }
     if (!isPersistedPaid()) return;
     send({ ...payload, status: "PAID", rawStatus: rawStatus || payload.rawStatus || "invoice.paid" });
     closeAll();
@@ -3335,9 +3330,12 @@ if (!TEST_MODE && !PREVIEW_MODE) (function startPaymentUpdatesWatcher() {
 // The buyer may close the browser before payment confirmation.
 // ---------------------------------------------------------------------
 if (!TEST_MODE && !PREVIEW_MODE) (function startPendingInvoiceSweeper() {
+  let lateCursor=0;
   async function sweepPendingInvoices() {
     try {
-      for (const o of Orders.pending()) {
+      const late=Orders.lateOnchain(lateCursor);
+      lateCursor=late.at(-1)?.cursor||0;
+      for (const o of [...Orders.pending(),...late]) {
         try {
           if (o.paymentMethod === "onchain") {
             const provider = String(
