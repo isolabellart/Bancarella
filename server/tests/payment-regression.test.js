@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BIP32Factory } from "bip32";
 import * as ecc from "tiny-secp256k1";
@@ -154,11 +155,11 @@ describe("XPUB payment regression", () => {
 describe("LNURL payment recovery", () => {
   it("recovers verification context after module reload", async () => {
     const verifyUrl = "https://example.invalid/verify";
-    const paymentHash = "ab".repeat(32);
+    const paymentHash = createHash("sha256").update(Buffer.alloc(32,17)).digest("hex");
 
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
-      json: async () => ({ settled: true })
+      json: async () => ({ settled: true,preimage:"11".repeat(32) })
     });
 
     vi.stubGlobal("fetch", fetchMock);
