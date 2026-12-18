@@ -1,3 +1,6 @@
+import Digital from "./Digital.jsx";
+import Analytics from "./Analytics.jsx";
+import Updates from "./Updates.jsx";
 import Security from "./Security.jsx";
 import React, { useEffect } from "react";
 import { Routes, Route, useNavigate } from "react-router-dom";
@@ -61,6 +64,10 @@ export default function AdminApp() {
               <Route path="products/new" element={<Products create />} />
               <Route path="services" element={<Services />} />
               <Route path="security" element={<Security key="security" />} />
+              <Route path="analytics" element={<Analytics />} />
+              <Route path="digital" element={<Digital />} />
+              <Route path="updates" element={<Updates key="updates" />} />
+              <Route path="extensions" element={<Updates key="extensions" extensions />} />
               <Route path="backup" element={<Security key="backup" backup />} />
               <Route path="preferences" element={<Settings key="preferences" preferences />} />
               <Route path="orders" element={<Orders />} />

@@ -2,6 +2,7 @@ import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import {
   mkdir,
+  rename,
   lstat,
   realpath,
   mkdtemp,
@@ -92,7 +93,11 @@ export function recoveryRoutes(
   app,
   db,
   security,
-  { studio = false, root = join(homedir(), ".bancarella-recovery") } = {},
+  {
+    updater,
+    studio = false,
+    root = join(homedir(), ".bancarella-recovery"),
+  } = {},
 ) {
   const prefix = "/api/admin/recovery/";
   let busy = false,
@@ -104,6 +109,50 @@ export function recoveryRoutes(
     );
     res.json({ ok: true });
   });
+  app.post(
+    "/api/admin/updates/apply",
+    security.stepUp("updates"),
+    async (req, res) => {
+      if (!updater || busy || Date.now() - last < 2000)
+        return res.sendStatus(429);
+      const { password, pin } = req.body;
+      if (
+        typeof password !== "string" ||
+        password.length < 16 ||
+        password === pin
+      )
+        return res.sendStatus(400);
+      busy = true;
+      last = Date.now();
+      let work;
+      try {
+        const answer = await updater.apply(req.body, async () => {
+          await privateRoot(resolve(root));
+          work = await mkdtemp(join(root, "work-"));
+          const { file } = await job({
+            action: "backup",
+            source: db.name,
+            work,
+            root: work,
+            password,
+            studio,
+          });
+          await rename(
+            file,
+            join(root, "before-update-" + Date.now() + ".bcbak"),
+          );
+          audit(db, "update-backup");
+        });
+        res.json(answer);
+      } catch {
+        res.status(422).json({ error: "Update not applied" });
+      } finally {
+        if (work)
+          await rm(work, { recursive: true, force: true }).catch(() => {});
+        busy = false;
+      }
+    },
+  );
   for (const action of ["backup", "verify", "stage"]) {
     app.post(
       prefix + action,

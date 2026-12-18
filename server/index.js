@@ -1,3 +1,8 @@
+import {registerDigital} from "./digital.js";
+import {edition,pages as editionPages,mountEdition} from "./edition.js";
+import {adoptionRoutes} from "./adoption.js";
+import {analytics} from "./analytics.js";
+import {updates} from "./signed-release.js";
 import {recoveryRoutes} from "./recovery-routes.js";
 import { discoveryPolicy, publicOrigin, readablePage } from "./discovery.js";
 import { addImageProportions } from "./image-proportions.js";
@@ -262,6 +267,7 @@ app.use(makeCors(CORS_ORIGIN));
 app.use(sessions(SESSION_SECRET));
 const security=adminSecurity(db,{pin:ADMIN_PIN,secret:SESSION_SECRET,shop:()=>String(Settings.getAll().storeName||"Admin")});
 app.use(security.guard);
+if(!PREVIEW_MODE)mountEdition({app,db,security,requireAdmin,Orders,testing:TEST_MODE});
 const parseJson = limit => express.json({
   limit,
   verify: (req, res, buf) => {
@@ -1226,6 +1232,8 @@ app.get("/api/public-settings", async (req, res) => {
 
   res.json({
     ...settings,
+    digitalEnabled,
+    localAnalytics: counts.active() && !req.session?.admin,
     nostrShopPubkey,
     nostrCommentsReadOnly: !getShopKeys()
   });
@@ -1596,7 +1604,13 @@ app.put("/api/cart", (req, res) => {
 // Admin auth
 // ---------------------------------------------------------------------
 security.register(app);
-recoveryRoutes(app,db,security,{studio:TEST_MODE && process.env.STUDIO_PRICING==="true"});
+adoptionRoutes(app,db,security);
+const digitalEnabled=!TEST_MODE&&!PREVIEW_MODE&&PAYMENT_PROVIDER==="lnurl"&&process.env.DIGITAL_STORE_ENABLED==="true";
+registerDigital(app,db,security,Orders,{enabled:digitalEnabled,invoice:amount=>createInvoiceSats({amount,memo:"Digital product"})});
+const counts=analytics(app,db,security,{excluded:TEST_MODE||PREVIEW_MODE});
+const baseIndex=DEV?"":loadIndexHtml(path.resolve(__dirname,"../client/dist"));
+const updater=updates(app,db,security,{supported:!DEV&&!PREVIEW_MODE&&edition==="Bancarella",activate:html=>{cachedIndexHtml=html||baseIndex}});
+recoveryRoutes(app,db,security,{updater,studio:TEST_MODE && process.env.STUDIO_PRICING==="true"});
 app.get("/api/admin/me", (req, res) => res.json({ loggedIn: !!req.session?.admin, lang: ADMIN_LANG }));
 app.get("/api/admin/config", (req, res) => res.json({ lang: ADMIN_LANG }));
 
@@ -1605,7 +1619,7 @@ app.get("/api/admin/config", (req, res) => res.json({ lang: ADMIN_LANG }));
 // ---------------------------------------------------------------------
 app.get("/api/admin/overview", requireAdmin, (req, res) => {
   res.set("Cache-Control", "no-store").json({
-    ...Settings.overview(),
+    ...Settings.overview(),editionPages,
     studio: TEST_MODE || PREVIEW_MODE,
     studioRelay: app.locals.studioRelay === true,
     services: {
@@ -2076,6 +2090,7 @@ app.post("/api/admin/orders/:id/status", requireAdmin, async (req, res) => {
         (before < 0 && paidStates.indexOf(status) > 0)) {
       return res.status(409).json({ error: "Invalid payment transition" });
     }
+    if (db.prepare("SELECT 1 FROM digital_purchases WHERE orderId=?").get(id))return res.sendStatus(409);
     const updated = Orders.setStatus(id, status, { courier, tracking });
     if (updated?.__justPaid) notifyPaidOnce(updated);
 
@@ -3233,7 +3248,7 @@ if (DEV) {
 // ---------------------------------------------------------------------
 if (!DEV) {
   const dist = path.resolve(__dirname, "../client/dist");
-  cachedIndexHtml = loadIndexHtml(dist);
+  if(!cachedIndexHtml)cachedIndexHtml=loadIndexHtml(dist);
   // Vite filenames contain content hashes, so browsers can reuse these safely.
   app.use("/assets", express.static(path.join(dist, "assets"), { maxAge: "1y", immutable: true, index: false }));
   app.use(express.static(dist, { index: false }));

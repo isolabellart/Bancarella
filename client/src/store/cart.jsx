@@ -1,3 +1,4 @@
+import {localCount} from "./localCounts.js";
 import { inFrame } from "./atelier.js";
 import React, { createContext, useContext, useMemo, useState, useEffect, useRef, useCallback } from "react";
 import api from "../services/api.js";
@@ -451,6 +452,7 @@ function CartProviderLive({ children }) {
         return next;
       });
       if (added) {
+        localCount("product","add",added.id);
         setLastAdded({ product: added, at: Date.now() });
       }
     })();

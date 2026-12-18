@@ -1,3 +1,4 @@
+import {digitalTables} from "./digital.js";
 import Database from "better-sqlite3";
 import {
   parseNip05Identities,
@@ -1545,6 +1546,7 @@ function normalizeProductRow(row, { includeImages = false } = {}) {
 
 import {installQueue, deliveryWorker} from "./order-delivery.js";
 installQueue(db);
+digitalTables(db);
 export const createOrderDelivery = options=>deliveryWorker({...options,db,orderById:id=>Orders.get(id)});
 export const Orders = {
   all() {
@@ -1731,7 +1733,12 @@ export const Orders = {
     return this.get(id);
   },
   markPaidByHash(paymentHash) {
-    return paymentHash ? settlePayment(() => this.byPaymentHash(paymentHash)) : null;
+    if (!paymentHash) return null;
+    return db.transaction(()=>{
+      const paid=settlePayment(()=>this.byPaymentHash(paymentHash));
+      if(paid?.__justPaid)db.prepare("UPDATE digital_purchases SET granted=? WHERE orderId=? AND granted IS NULL").run(now(),paid.id);
+      return paid;
+    }).immediate();
   },
   markPaidBySwapId(reference) {
     return reference ? settlePayment(() => this.bySwapId(reference)) : null;

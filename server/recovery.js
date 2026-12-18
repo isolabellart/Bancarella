@@ -1,3 +1,4 @@
+import { edition, afterRecovery } from "./edition.js";
 import {
   createHash,
   randomBytes,
@@ -30,7 +31,7 @@ const MAGIC = Buffer.from("BCBAK001"),
 export const MAX = 8 * 1024 ** 3;
 const LIMIT = 1024 ** 2;
 export const release = {
-  edition: "Bancarella",
+  edition,
   version: "recovery-1-dev",
   schema: 1,
   format: 1,
@@ -402,6 +403,23 @@ export async function restore(
             copy.exec(`UPDATE recovery_state SET hold=1;
          DELETE FROM admin_sessions; DELETE FROM admin_codes;
          UPDATE order_delivery SET state='held',lease=NULL WHERE state NOT IN ('accepted','failed','copy_failed')`);
+            if (
+              copy
+                .prepare(
+                  "SELECT 1 FROM sqlite_schema WHERE name='adoption_consent'",
+                )
+                .get()
+            )
+              copy.exec("UPDATE adoption_consent SET active=0,due=NULL");
+            if (
+              copy
+                .prepare(
+                  "SELECT 1 FROM sqlite_schema WHERE name='digital_purchases'",
+                )
+                .get()
+            )
+              copy.exec("UPDATE digital_purchases SET token=NULL,expires=NULL");
+            afterRecovery(copy);
             audit(copy, "restored");
           })
           .immediate();

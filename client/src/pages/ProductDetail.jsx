@@ -1,3 +1,4 @@
+import {localCount} from "../store/localCounts.js";
 import { localizedArtworkSubtitle, localizedArtworkDescription } from "../utils/artworkDescription.js";
 import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 import React, { useEffect, useMemo, useState } from "react";
@@ -233,6 +234,7 @@ export default function ProductDetail() {
                 aria-label={tx("Enlarge artwork", "Ingrandisci il dipinto")}
                 onClick={() => {
                   setZoom(1);
+                  if(p.zoom?.[active])localCount("product","zoom",p.id);
                   setLightbox(true);
                 }}
               >
