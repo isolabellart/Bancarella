@@ -34,3 +34,9 @@ PR 38 at 8ea97339b38b5234f321344f618138df61ec996e includes updates, analytics, p
 - The SQLite edition marker blocks incompatible opens and the offline CLI checks settings before use. A held DB refuses startup. No automatic import into a running instance.
 - Signed frontend slots and packing list exercised via Admin on Linux with ephemeral roots. Backend switching, enduring signing policy and production key bootstrap remain blocked. See UPDATE-SECURITY.md.
 - Local Analytics, voluntary adoption protocol and versioned digital files have independent switches. No adoption transport shipped. No external traffic or payment test. No production deployment. See OWNER-ACTIONS.md for gate checks.
+
+## Joint review · PR 39
+
+Joint tree 8e49f7946305047bc76c061eef0c2679a68c18ce, integration/work-v5-20261218 at 97767783785b3b250e79664d386b0de82cd17bf6. Linux Node 24.24.0, locked installs without lifecycle scripts. 223 server tests and 100 client tests passed, Studio smoke and Vite passed. Real browser rehearsal of signed web installation, explicit rollback, failed probe, packing list activation and removal with 5 snapshots. No external checkout. Vite still warns about chunk size and mixed NIP-19 imports.
+
+CI 50263320164 exceeded 5 seconds during the first server import in the pending-provider regression. A test-only correction budgets fixture creation separately and imposes a 2 second HTTP response timeout and 3 second deadline. All 13 payment HTTP tests passed locally after the change. The offline rehearsal now carries matching installed module dependencies into the second installation. Release remains blocked pending all gates and human approval.

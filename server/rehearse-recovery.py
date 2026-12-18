@@ -22,7 +22,12 @@ with tempfile.TemporaryDirectory() as folder:
  for f in src.iterdir():
   if f.name=='node_modules': (dest/f.name).symlink_to(f,target_is_directory=True)
   elif f.is_file() and (f.suffix in ['.js','.mjs'] or f.name=='package.json'):shutil.copy(f,dest)
-  elif f.name in ['master','plus'] and f.is_dir():shutil.copytree(f,dest/f.name,symlinks=True,ignore=shutil.ignore_patterns('node_modules'))
+  elif f.is_dir() and (f/"package-lock.json").is_file() and (f/"node_modules").is_dir():
+   shutil.copytree(f,dest/f.name,symlinks=True,ignore=shutil.ignore_patterns("node_modules",".env","*.db","*.sqlite*"))
+   (dest/f.name/"node_modules").symlink_to(f/"node_modules",target_is_directory=True)
+  elif f.is_dir() and f.name not in ["tests","node_modules",".git"] and any(f.glob("*.js")):
+   (dest/f.name).mkdir()
+   for module in f.glob("*.js"):shutil.copy(module,dest/f.name)
  setup={'DB_FILE':str(source/'shop.db'),'ADMIN_PIN':secrets.token_hex(16),'SESSION_SECRET':secrets.token_hex(32),'NODE_ENV':'test','ENABLE_WEBHOOKS':'false'}
  cfg=source/'.env';cfg.write_text(''.join(f'{k}={v}\n' for k,v in setup.items()))
  password=secrets.token_hex(24)
