@@ -6,15 +6,19 @@ import { useAdminI18n } from "./i18n.jsx";
 
 export default function Login() {
   const [pin, setPin] = useState("");
+  const [second,setSecond]=useState(false);
   const nav = useNavigate();
   const { t } = useAdminI18n();
 
   async function submit() {
     try {
-      await api.post("/admin/login", { pin });
+      const {data}=await api.post(second?"/admin/second":"/admin/login",second?{code:pin.trim()}:{pin});
+      setPin("");
+      if(data.second){setSecond(true);return;}
       nav("/admin/dashboard");
     } catch (e) {
-      alert(t("PIN non valido", "Invalid PIN"));
+      setPin("");
+      alert(t("Accesso negato. Verifica le credenziali o riprova più tardi.","Access denied. Check credentials or try later."));
     }
   }
 
@@ -24,12 +28,14 @@ export default function Login() {
         {t("Accesso Amministratore", "Admin Login")}
       </div>
       <input
-        type="password" inputMode="numeric"
+        type="password" autoComplete={second?"one-time-code":"current-password"}
+        aria-label={second?t("Codice o codice di recupero","Code or recovery code"):"PIN"}
         value={pin} onChange={e=>setPin(e.target.value)}
-        placeholder={t("PIN", "PIN")}
+        placeholder={second?t("Codice o codice di recupero","Code or recovery code"):t("PIN o password","PIN or password")}
         className="admin-login-pin w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
         onKeyDown={e=>e.key==="Enter" && submit()}
       />
+      {second && <button className="mt-2" onClick={()=>{setSecond(false);setPin("")}}>{t("Torna al PIN","Back to PIN")}</button>}
       <AsyncButton className="admin-login-submit mt-4" onClick={submit} busyText={t("Verifico PIN...", "Checking PIN...")}>
         {t("Accedi", "Sign in")}
       </AsyncButton>

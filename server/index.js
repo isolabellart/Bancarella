@@ -1,3 +1,10 @@
+import {probeRelease} from "./release-health.js";
+import {registerDigital} from "./digital.js";
+import {edition,pages as editionPages,mountEdition} from "./edition.js";
+import {adoptionRoutes} from "./adoption.js";
+import {analytics} from "./analytics.js";
+import {updates} from "./signed-release.js";
+import {recoveryRoutes} from "./recovery-routes.js";
 import { discoveryPolicy, publicOrigin, readablePage } from "./discovery.js";
 import { addImageProportions } from "./image-proportions.js";
 import "dotenv/config";
@@ -18,10 +25,10 @@ import { buildNip05Response } from "./nip05-identities.js";
 import { createNip05ResolutionCache } from "./nip05-cache.js";
 
 import { makeCors, sessions, logger, requireAdmin } from "./middleware.js";
-import { createAdminLoginLimiter } from "./admin-login-limiter.js";
+import { adminSecurity } from "./admin-security.js";
 import { guestContact } from "./order-delivery.js";
 import { registerValuation, pricingError } from "./valuation.js";
-import { Pricing, createOrderDelivery, Products, Orders, Settings, Zoom, ProductImages, ProductNostrPosts, NostrCarts, DEFAULT_TEASER_HASHTAGS, validDescriptionTranslations } from "./db.js";
+import { db, Pricing, createOrderDelivery, Products, Orders, Settings, Zoom, ProductImages, ProductNostrPosts, NostrCarts, DEFAULT_TEASER_HASHTAGS, validDescriptionTranslations } from "./db.js";
 import { isEurope } from "./countries.js";
 import { makeId, now } from "./utils.js";
 
@@ -77,7 +84,7 @@ const resolvePublicNostrPubkey = createNip05ResolutionCache(resolveToPubkey, {
 });
 
 const app = express();
-const adminLoginLimiter = createAdminLoginLimiter();
+
 // Disable ETag generation to avoid 304s on status endpoints (we rely on fresh payloads)
 app.set("etag", false);
 const TEST_MODE = process.env.NODE_ENV === "test";
@@ -154,7 +161,7 @@ const ONCHAIN_INVOICE_EXPIRES_IN = Math.max(600, Number(process.env.ONCHAIN_INVO
 const ADMIN_PIN = process.env.ADMIN_PIN || "1234";
 const SESSION_SECRET = process.env.SESSION_SECRET || "change_me";
 if (process.env.NODE_ENV === "production" && !PREVIEW_MODE &&
-    (ADMIN_PIN === "1234" || !ADMIN_PIN.trim() || SESSION_SECRET.trim().length < 32)) {
+    ((!process.env.ADMIN_PIN_HASH && (ADMIN_PIN === "1234" || !ADMIN_PIN.trim())) || SESSION_SECRET.trim().length < 32)) {
   throw Error("Configure a private ADMIN_PIN and a random SESSION_SECRET of at least 32 characters");
 }
 const ADMIN_LANG = (() => {
@@ -259,6 +266,9 @@ const siteOrigin = publicOrigin(process.env.PUBLIC_SITE_ORIGIN, CORS_ORIGIN);
 discoveryPolicy(app, {preview: PREVIEW_MODE || DEV, origin:siteOrigin, catalog:Products.publicIndex});
 app.use(makeCors(CORS_ORIGIN));
 app.use(sessions(SESSION_SECRET));
+const security=adminSecurity(db,{pin:ADMIN_PIN,secret:SESSION_SECRET,shop:()=>String(Settings.getAll().storeName||"Admin")});
+app.use(security.guard);
+if(!PREVIEW_MODE)mountEdition({app,db,security,requireAdmin,Orders,testing:TEST_MODE});
 const parseJson = limit => express.json({
   limit,
   verify: (req, res, buf) => {
@@ -268,11 +278,20 @@ const parseJson = limit => express.json({
   }
 });
 const publicJson = parseJson("1mb");
+const privateJson = parseJson("8kb");
+app.use(/^\/api\/admin\/(?:login|second|security|recovery)(?:\/|$)/i,privateJson);
 const adminJson = parseJson("50mb"); // legacy data URLs, never used for binary photo uploads
 app.use((req,res,next) => (req.session?.admin && req.path.startsWith("/api/admin/") ?
   adminJson : publicJson)(req,res,next));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+app.use((err,req,res,next)=>{
+  if(req.path.toLowerCase().startsWith("/api/admin/"))
+    return res.status(err.status===413?413:400).json({error:"Invalid Admin request"});
+  next(err);
+});
 app.use(logger());
+// Re-check after slow request bodies in case an admin revoked the cookie in flight.
+app.use(security.guard);
 
 // Editorial preview is a private, read-only view, not global PREVIEW_MODE.
 app.use((req, res, next) => {
@@ -307,7 +326,7 @@ app.use((req, res, next) => {
 
 // Ensure a long-lived buyer client id (per browser) for order history
 app.use((req, res, next) => {
-  if (!req.session.cid) req.session.cid = makeId();
+  if (!req.session.cid) req.session.cid = crypto.randomUUID();
   next();
 });
 
@@ -399,7 +418,7 @@ function ntfyNotifyPaid(order) {
 }
 
 function notifyPaidOnce(order) {
-  if (!order) return;
+  if (!order?.__justPaid) return;
   return ntfyNotifyPaid(order);
 }
 
@@ -1214,6 +1233,8 @@ app.get("/api/public-settings", async (req, res) => {
 
   res.json({
     ...settings,
+    digitalEnabled,
+    localAnalytics: counts.active() && !req.session?.admin,
     nostrShopPubkey,
     nostrCommentsReadOnly: !getShopKeys()
   });
@@ -1583,17 +1604,14 @@ app.put("/api/cart", (req, res) => {
 // ---------------------------------------------------------------------
 // Admin auth
 // ---------------------------------------------------------------------
-app.post("/api/admin/login", adminLoginLimiter.middleware, (req, res) => {
-  const { pin } = req.body || {};
-  if (String(pin || "") !== String(ADMIN_PIN)) {
-    adminLoginLimiter.recordFailure(req);
-    return res.status(401).json({ ok: false, error: "Invalid PIN" });
-  }
-  adminLoginLimiter.reset(req);
-  req.session.admin = true;
-  res.json({ ok: true });
-});
-app.post("/api/admin/logout", (req, res) => { req.session = null; res.json({ ok: true }); });
+security.register(app);
+adoptionRoutes(app,db,security);
+const digitalEnabled=!TEST_MODE&&!PREVIEW_MODE&&PAYMENT_PROVIDER==="lnurl"&&process.env.DIGITAL_STORE_ENABLED==="true";
+registerDigital(app,db,security,Orders,{enabled:digitalEnabled,invoice:amount=>createInvoiceSats({amount,memo:"Digital product"})});
+const counts=analytics(app,db,security,{excluded:TEST_MODE||PREVIEW_MODE});
+const baseIndex=DEV?"":loadIndexHtml(path.resolve(__dirname,"../client/dist"));
+const updater=updates(app,db,security,{supported:!DEV&&!PREVIEW_MODE,probe:item=>probeRelease(item,Number(PORT)),activate:html=>{cachedIndexHtml=html||baseIndex}});
+recoveryRoutes(app,db,security,{updater,studio:TEST_MODE && process.env.STUDIO_PRICING==="true"});
 app.get("/api/admin/me", (req, res) => res.json({ loggedIn: !!req.session?.admin, lang: ADMIN_LANG }));
 app.get("/api/admin/config", (req, res) => res.json({ lang: ADMIN_LANG }));
 
@@ -1602,7 +1620,7 @@ app.get("/api/admin/config", (req, res) => res.json({ lang: ADMIN_LANG }));
 // ---------------------------------------------------------------------
 app.get("/api/admin/overview", requireAdmin, (req, res) => {
   res.set("Cache-Control", "no-store").json({
-    ...Settings.overview(),
+    ...Settings.overview(),editionPages,
     studio: TEST_MODE || PREVIEW_MODE,
     studioRelay: app.locals.studioRelay === true,
     services: {
@@ -1616,7 +1634,16 @@ app.get("/api/admin/overview", requireAdmin, (req, res) => {
 });
 registerValuation(app,requireAdmin,Pricing,!PREVIEW_MODE && (!TEST_MODE || process.env.STUDIO_PRICING === "true"));
 app.get("/api/admin/settings", requireAdmin, (req, res) => res.json({ ...Settings.getAll(), shippingValuationActive:Pricing.shipping.active(), shippingAutomatic:Pricing.shipping.enabled(), nostrShopPubkey: getShopPubkey() }));
-app.put("/api/admin/settings", requireAdmin, (req, res, next) => {
+app.put("/api/admin/settings",requireAdmin,(req,res,next)=>{
+  if(!Object.hasOwn(req.body||{},"lightningAddress")||req.body.lightningAddress===Settings.getAll().lightningAddress)return next();
+  const checks=security.stepUp("tips");
+  function run(){const check=checks.shift(); if(!check)return next();return Promise.resolve(check(req,res,run)).catch(next)}
+  return run();
+}, (req,res,next)=>{
+  const {pin,code,...settings}=req.body||{};
+  req.body=settings;
+  next();
+}, (req, res, next) => {
   const { atelier, coverPhoto } = req.body || {};
   if (coverPhoto !== undefined && (typeof coverPhoto !== "string" || coverPhoto.length > 4200000 ||
       (coverPhoto && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(coverPhoto)))) {
@@ -2054,6 +2081,8 @@ app.post("/api/admin/orders/:id/status", requireAdmin, async (req, res) => {
     const existing = Orders.get(id);
     if (!existing) return res.status(404).json({ error: "Not found" });
 
+    if (existing.status === "PAYMENT_REVIEW" || (status === "PENDING" && existing.status !== "PENDING"))
+      return res.status(409).json({error:"Reconciliation required"});
     if (status === "SHIPPED" && (!courier || !tracking)) {
       return res.status(400).json({ error: "Courier and tracking are required for SHIPPED" });
     }
@@ -2064,7 +2093,9 @@ app.post("/api/admin/orders/:id/status", requireAdmin, async (req, res) => {
         (before < 0 && paidStates.indexOf(status) > 0)) {
       return res.status(409).json({ error: "Invalid payment transition" });
     }
+    if (!["lightning","onchain"].includes(existing.paymentMethod) || db.prepare("SELECT 1 FROM digital_purchases WHERE orderId=?").get(id))return res.sendStatus(409);
     const updated = Orders.setStatus(id, status, { courier, tracking });
+    if (updated?.status === "PAYMENT_REVIEW") return res.status(409).json({error:"Reconciliation required"});
     if (updated?.__justPaid) notifyPaidOnce(updated);
 
     // NOSTR DM on status change
@@ -2081,15 +2112,8 @@ app.post("/api/admin/orders/:id/status", requireAdmin, async (req, res) => {
   }
 });
 
-// ✅ Admin delete order (used by client/src/admin/Orders.jsx)
-app.delete("/api/admin/orders/:id", requireAdmin, (req, res) => {
-  try {
-    Orders.remove(req.params.id);
-    res.json({ ok: true });
-  } catch (e) {
-    res.status(400).json({ error: String(e?.message || e) });
-  }
-});
+// Keep payment references available even after expiry.
+app.delete("/api/admin/orders/:id", requireAdmin, (_req,res)=>res.sendStatus(405));
 
 // Products (mutations)
 Zoom.register(app, requireAdmin);
@@ -2432,7 +2456,7 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
     let created;
 
     if (paymentMethod === "onchain") {
-      const pre = Orders.create({
+      const pre = Orders.reserve({
         ...baseOrderPayload,
         paymentHash: null,
         paymentRequest: null,
@@ -2472,12 +2496,12 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
         }
         created = Orders.get(pre.id);
       } catch (e) {
-        Orders.remove(pre.id);
+        Orders.finishPending(pre.id, "FAILED");
         throw e;
       }
     } else {
-      {
-        // Lightning-only (existing flow)
+      const pre=Orders.reserve({...baseOrderPayload,paymentHash:null,paymentRequest:null});
+      try {
         inv = await createInvoiceSats(
           PAYMENT_PROVIDER === "blink"
             ? {
@@ -2513,21 +2537,11 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
                   memo
                 }
         );
+        created=Orders.attachInvoice(pre.id,inv);
+      } catch (error) {
+        Orders.finishPending(pre.id,"FAILED");
+        throw error;
       }
-
-      created = Orders.create({
-        ...baseOrderPayload,
-        paymentHash: inv.paymentHash,
-        paymentRequest: inv.paymentRequest,
-        lnurlVerifyUrl: inv.verifyUrl || "",
-        lnurlExpiresAt: inv.expiresAt || 0,
-        onchainProvider: paymentMethod === "onchain" ? ONCHAIN_PROVIDER : "",
-        onchainAddress: inv.onchainAddress || "",
-        onchainAmountSats: inv.onchainAmountSats || 0,
-        onchainBip21: inv.onchainBip21 || inv.bip21 || "",
-        onchainStatus: paymentMethod === "onchain" ? "UNPAID" : "",
-        onchainExpiresAt: inv.onchainExpiresAt || ""
-      });
     }
 
     const onchainIdOut = inv?.onchainId || inv?.onchainSwapId || created.onchainId || created.onchainSwapId || created.id;
@@ -2550,7 +2564,7 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
     });
   } catch (e) {
     if(e.message==="SHIPPING_CHANGED")return res.status(409).json({error:e.message,shippingSats:e.shippingSats});
-    if (["PRICE_CHANGED","PRICE_UNAVAILABLE"].includes(e.message)) {
+    if (["PRICE_CHANGED","PRICE_UNAVAILABLE","STOCK_RESERVED"].includes(e.message)) {
       return res.status(409).json({error:e.message});
     }
     console.error("create-invoice error:", e?.message || e);
@@ -2687,6 +2701,7 @@ function isPaidOrder(order) {
 async function handleInvoiceStatus(req, res) {
   try {
     const orderForHash = Orders.byPaymentHash(req.params.hash);
+    if (orderForHash?.status==="PAYMENT_REVIEW") return res.json({status:orderForHash.status});
     if (isPaidOrder(orderForHash)) return res.json({ status: "PAID" });
     const args =
       PAYMENT_PROVIDER === "blink"
@@ -2709,6 +2724,7 @@ async function handleInvoiceStatus(req, res) {
 
     if (status === "PAID") {
       const order = Orders.markPaidByHash(req.params.hash);
+      if (order?.status==="PAYMENT_REVIEW") return res.json({status:order.status});
       notifyPaidOnce(order); // << ntfy
       // NOSTR DM on PAID
       try { void dmOrderUpdate(order, "PAID"); } catch {}
@@ -2744,6 +2760,7 @@ async function handleOnchainStatus(req, res) {
       order.onchainProvider || ""
     ).toLowerCase();
 
+    if (order.status==="PAYMENT_REVIEW") return res.json({status:order.status});
     // If order already marked paid, short-circuit
     if (["PAID", "PREPARATION", "SHIPPED"].includes(String(order.status || "").toUpperCase())) {
       return res.json({
@@ -2772,7 +2789,7 @@ async function handleOnchainStatus(req, res) {
 
     if (mappedStatus === "CONFIRMED") {
       const updated =
-        Orders.markPaidBySwapId(swapId) ||
+        Orders.markPaidBySwapId(order.onchainId || order.onchainSwapId || swapId) ||
         Orders.markPaidByHash(order.paymentHash || order.id);
       notifyPaidOnce(updated);
       try { void dmOrderUpdate(updated, "PAID"); } catch {}
@@ -2786,7 +2803,7 @@ async function handleOnchainStatus(req, res) {
       String(persistedOrder?.status || "").toUpperCase()
     );
 
-    const responseStatus = persistedPaid
+    const responseStatus = persistedOrder.status==="PAYMENT_REVIEW" ? persistedOrder.status : persistedPaid
       ? "PAID"
       : mappedStatus === "PAID" ? "PENDING" : mappedStatus;
 
@@ -2855,10 +2872,11 @@ async function handleInvoiceStream(req, res) {
         send({ status: "PAID" });
         return closeAll();
       }
-      send({ status });
-
+      if (status !== "PAID") send({ status });
       if (status === "PAID") {
         const order = Orders.markPaidByHash(paymentHash);
+        if (!order) return closeAll();
+        send({status:order.status==="PAYMENT_REVIEW"?order.status:"PAID"});
         notifyPaidOnce(order); // << ntfy
         try { void dmOrderUpdate(order, "PAID"); } catch {}
         try { await sendOrderStatusEmail(order, "PAID"); } catch {}
@@ -2897,6 +2915,7 @@ async function handleOnchainStream(req, res) {
   res.setHeader("Connection", "keep-alive");
   res.flushHeaders?.();
 
+  if (order.status==="PAYMENT_REVIEW") return res.end('data: {"status":"PAYMENT_REVIEW"}\n\n');
   const isPersistedPaid = () =>
     ["PAID", "PREPARATION", "SHIPPED"].includes(
       String(Orders.get(order.id)?.status || "").toUpperCase()
@@ -2926,11 +2945,15 @@ async function handleOnchainStream(req, res) {
 
   const finalizePaid = async (payload, rawStatus) => {
     const updated =
-      Orders.markPaidBySwapId(swapId) ||
+      Orders.markPaidBySwapId(order.onchainId || order.onchainSwapId || swapId) ||
       Orders.markPaidByHash(order.paymentHash || order.id);
     notifyPaidOnce(updated);
     try { void dmOrderUpdate(updated, "PAID"); } catch {}
     try { await sendOrderStatusEmail(updated, "PAID"); } catch {}
+    if (updated?.status==="PAYMENT_REVIEW") {
+      send({status:updated.status});
+      return closeAll();
+    }
     if (!isPersistedPaid()) return;
     send({ ...payload, status: "PAID", rawStatus: rawStatus || payload.rawStatus || "invoice.paid" });
     closeAll();
@@ -3221,7 +3244,7 @@ if (DEV) {
 // ---------------------------------------------------------------------
 if (!DEV) {
   const dist = path.resolve(__dirname, "../client/dist");
-  cachedIndexHtml = loadIndexHtml(dist);
+  if(!cachedIndexHtml)cachedIndexHtml=loadIndexHtml(dist);
   // Vite filenames contain content hashes, so browsers can reuse these safely.
   app.use("/assets", express.static(path.join(dist, "assets"), { maxAge: "1y", immutable: true, index: false }));
   app.use(express.static(dist, { index: false }));
@@ -3307,9 +3330,12 @@ if (!TEST_MODE && !PREVIEW_MODE) (function startPaymentUpdatesWatcher() {
 // The buyer may close the browser before payment confirmation.
 // ---------------------------------------------------------------------
 if (!TEST_MODE && !PREVIEW_MODE) (function startPendingInvoiceSweeper() {
+  let lateCursor=0;
   async function sweepPendingInvoices() {
     try {
-      for (const o of Orders.pending()) {
+      const late=Orders.lateOnchain(lateCursor);
+      lateCursor=late.at(-1)?.cursor||0;
+      for (const o of [...Orders.pending(),...late]) {
         try {
           if (o.paymentMethod === "onchain") {
             const provider = String(

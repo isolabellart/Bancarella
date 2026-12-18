@@ -202,6 +202,7 @@ export default function Settings({ preferences=false }) {
     ? s.shippingContinentPrices
     : { EU: 0, AS: 0, NA: 0, SA: 0, OC: 0, AF: 0, ME: 0 };
   const overrides = Array.isArray(s.shippingOverrides) ? s.shippingOverrides : [];
+  const [tipPin,setTipPin]=useState(""),[tipCode,setTipCode]=useState("");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -535,7 +536,9 @@ export default function Settings({ preferences=false }) {
       if (urls.some(url=>!/^\/(?![\/\\])|^https:\/\//i.test(url) || /\s/.test(url))) {
         throw new Error(t("Usa un percorso come /gallery oppure un link https://", "Use a path like /gallery or an https:// link"));
       }
-      const r = await api.put("/admin/settings", changes);
+      const sensitive=Object.hasOwn(changes,"lightningAddress")&&changes.lightningAddress!==saved.lightningAddress;
+      const config=sensitive?{headers:{"X-BC-CSRF":(await api.get("/admin/security")).data.csrf}}:{};
+      const r = await api.put("/admin/settings", sensitive?{...changes,pin:tipPin,code:tipCode}:changes,config);
       const hydrated = hydrateSimplePresetFromZones(r.data || {});
       const next = { ...s, ...hydrated, themeTokens: mergeThemeTokens(hydrated.themeTokens) };
       setS(next);
@@ -549,7 +552,7 @@ export default function Settings({ preferences=false }) {
         t("Errore durante il salvataggio delle impostazioni.", "Error while saving settings.");
       setError(msg);
     } finally {
-      setSaving(false);
+      setSaving(false);setTipPin("");setTipCode("");
     }
   }
 
@@ -795,6 +798,10 @@ export default function Settings({ preferences=false }) {
             }
           />
           <div aria-live="polite">
+            {s.lightningAddress!==saved.lightningAddress&&<div className="bc-safe">
+              <label>{t("Conferma con PIN o password Admin","Confirm with Admin PIN or password")}<input type="password" autoComplete="current-password" value={tipPin} onChange={e=>setTipPin(e.target.value)}/></label>
+              <label>{t("Nuovo codice 2FA se attiva","Fresh 2FA code if enabled")}<input autoComplete="one-time-code" inputMode="numeric" value={tipCode} onChange={e=>setTipCode(e.target.value)}/></label>
+            </div>}
             {s.lightningAddress?.trim() ? (
               <TipPreview address={s.lightningAddress} language={t("it","en")} />
             ) : <p>{t("Senza indirizzo, About non mostra le mance.", "Without an address, About hides tips.")}</p>}

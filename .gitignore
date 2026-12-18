@@ -134,3 +134,8 @@ nginx/*.local.conf
 # Platform folders
 .vercel/
 .netlify/
+
+# Private offline recovery material
+*.bcbak
+.bancarella-recovery/
+studio.key
