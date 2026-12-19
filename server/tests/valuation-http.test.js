@@ -49,6 +49,7 @@ it("keeps fiat private, rechecks carts, preserves manual values and locks both p
     return {onchainId:"test",onchainAmountSats:amountSats,onchainAddress:"simulated"};
   });
   const a=await buy("lightning",750000).expect(200);
+  Orders.finishPending(a.body.orderId,"EXPIRED");
   const b=await buy("onchain",750000).expect(200);
   const current=Pricing.detail(p.id);
   await admin.put(edit).send({priceSats:343125,valuation:{
@@ -61,4 +62,28 @@ it("keeps fiat private, rechecks carts, preserves manual values and locks both p
   }
   expect(Orders.get(b.body.orderId).onchainAmountSats).toBe(750000);
   expect(Orders.get(a.body.orderId).paymentRequest).toBe("synthetic");
+});
+
+it("blocks a competing on-chain invoice while the Lightning provider is still awaiting a reply",async()=>{
+  const {app}=await import("../index.js");
+  const {Products,Orders}=await import("../db.js");
+  const p=Products.create({title:"One",images:[],priceSats:900000,isUnique:true});
+  const customer={name:"Test",surname:"Test",city:"Test",address:"Test 1",postalCode:"12345",
+    province:"GE",country:"IT",contactPhone:"12345678",contactEmail:"test@example.invalid"};
+  const buy=paymentMethod=>request(app).post("/api/checkout/create-invoice")
+    .send({customer,items:[{productId:p.id,qty:1,expectedPriceSats:900000}],paymentMethod});
+  const started=Promise.withResolvers(),release=Promise.withResolvers();
+  ledger.ln.mockImplementationOnce(async()=>{
+    started.resolve();
+    await release.promise;
+    return {paymentHash:"race",paymentRequest:"synthetic"};
+  });
+  const a=buy("lightning").then(r=>r);
+  await Promise.race([started.promise,a.then(r=>{throw Error("unexpected "+r.status)})]);
+  try {
+    await buy("onchain").expect(409);
+    expect(ledger.chain).not.toHaveBeenCalled();
+  } finally { release.resolve(); }
+  expect((await a).status).toBe(200);
+  expect(Orders.markPaidByHash("race").__justPaid).toBe(true);
 });

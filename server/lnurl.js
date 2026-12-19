@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 // server/lnurl.js
 // LNURL-pay + LNURL-verify provider (e.g. Blitz, any LNURL service exposing LUD-21).
 import { decode as decodeInvoice } from "light-bolt11-decoder";
@@ -48,7 +49,7 @@ async function processVerifyQueue() {
       verifyJobs.set(paymentHash, job);
     }
   } catch (e) {
-    log("processVerifyQueue error", e?.message || e);
+    log("Verification unavailable");
     verifyJobs.set(paymentHash, job); // retry later
   }
 }
@@ -73,14 +74,16 @@ function getLnurlPayUrl() {
   throw new Error("LNURL_LIGHTNING_ADDRESS or LNURL_BECH32 or LNURL_PAY_URL must be set");
 }
 
+function secureEndpoint(value) {
+  const url = new URL(value);
+  if (url.protocol !== "https:" || url.username || url.password) throw Error("Invalid LNURL endpoint");
+  return url.href;
+}
 async function fetchJson(url) {
-  const res = await fetch(url.toString(), {
-    headers: { accept: "application/json" }
+  const res = await fetch(secureEndpoint(url), {
+    headers: { accept: "application/json" }, redirect:"error", signal:AbortSignal.timeout(10000)
   });
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(`HTTP ${res.status} from ${url}: ${body.slice(0, 200)}`);
-  }
+  if (!res.ok) throw Error("LNURL request failed");
   return res.json();
 }
 
@@ -105,7 +108,7 @@ function decodeBolt11(invoice) {
 
 async function getLnurlPayInfo() {
   const url = getLnurlPayUrl();
-  log("LNURL-pay info GET", url);
+  log("Requesting LNURL metadata");
   const info = await fetchJson(url);
   if (info.status && String(info.status).toUpperCase() === "ERROR") {
     throw new Error(`LNURL-pay error: ${info.reason || "unknown"}`);
@@ -125,7 +128,7 @@ async function getLnurlPayInfo() {
 export async function ensureBtcWalletId() {
   const info = await getLnurlPayInfo();
   const id = LNURL_LIGHTNING_ADDRESS || LNURL_BECH32 || info.callback;
-  log("ensureBtcWalletId OK", { id });
+  log("Wallet resolved");
   return id;
 }
 
@@ -148,7 +151,7 @@ export async function createInvoiceSats({ amount, memo } = {}) {
     callbackUrl.searchParams.set("comment", trimmed);
   }
 
-  log("LNURL callback", callbackUrl.toString());
+  log("Requesting invoice");
   const resp = await fetchJson(callbackUrl);
   if (resp.status && String(resp.status).toUpperCase() === "ERROR") {
     throw new Error(`LNURL-pay callback error: ${resp.reason || "unknown"}`);
@@ -165,9 +168,12 @@ export async function createInvoiceSats({ amount, memo } = {}) {
     throw new Error("BOLT11 invoice missing payment_hash");
   }
 
-  const satoshis = decoded.millisatoshis
-    ? Math.floor(decoded.millisatoshis / 1000)
-    : sats;
+  if (!Number.isSafeInteger(decoded.millisatoshis) || BigInt(decoded.millisatoshis) !== msats) {
+    throw Error("LNURL invoice amount mismatch");
+  }
+  if (!verifyUrl) throw Error("Missing LUD-21 verification endpoint");
+  secureEndpoint(verifyUrl);
+  const satoshis = sats;
   const createdAt = decoded.timestampSec ? decoded.timestampSec * 1000 : Date.now();
   const expiresAt = decoded.expirySec ? (decoded.timestampSec + decoded.expirySec) * 1000 : 0;
 
@@ -204,7 +210,15 @@ function mapStatusFromVerify(verifyResp, stored, paymentRequest) {
     }
     return "FAILED";
   }
-  if (verifyResp.settled === true) return "PAID";
+  if (verifyResp.settled === true) {
+    const proof=verifyResp.preimage;
+    // A provider assertion alone cannot release stock. Keep questionable receipts
+    // pending for reconciliation, even when the displayed invoice has expired.
+    if (typeof proof!=="string"||!/^([a-f0-9]{64})$/i.test(proof)) return "PENDING";
+    if (createHash("sha256").update(Buffer.from(proof,"hex")).digest("hex")!==stored.paymentHash.toLowerCase()) return "PENDING";
+    if (paymentRequest && verifyResp.pr && verifyResp.pr!==paymentRequest) return "PENDING";
+    return "PAID";
+  }
 
   let expiresAt = stored?.expiresAt || 0;
   if (!expiresAt && paymentRequest) {
@@ -246,7 +260,7 @@ export async function invoiceStatus({ paymentHash, verifyUrl, paymentRequest, ex
 
   log("LNURL-verify GET", { paymentHash: paymentHash.slice(0, 12) });
   const verifyResp = await fetchJson(url);
-  const status = mapStatusFromVerify(verifyResp, { expiresAt: exp }, pr);
+  const status = mapStatusFromVerify(verifyResp, { paymentHash,expiresAt: exp }, pr);
   log("LNURL-verify result", {
     paymentHash: paymentHash.slice(0, 12),
     status,

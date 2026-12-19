@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
+import {acceptHostedURL} from "../store/hosted.js";
 import PriceNotice, {useCartReview} from "../components/PriceNotice.jsx";
 import { useCart } from "../store/cart.jsx";
 import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
@@ -16,6 +17,7 @@ import { computeShippingQuote } from "../utils/shipping.js";
 
 const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
 
+const studio=PREVIEW_MODE && import.meta.env.VITE_LOCAL_STUDIO==="true";
 const ACTIVE_PAYMENT_KEY = "lightning-shop-active-payment";
 
 function saveActivePayment(inv) {
@@ -54,6 +56,10 @@ export default function Checkout() {
     notes: ""
   });
   const [paymentMethod, setPaymentMethod] = useState("lightning");
+  const options=remoteSettings?.paymentOptions;
+  const mode=options?.mode || "bitcoin";
+  useEffect(()=>{setPaymentMethod(mode==="fiat"?"fiat":"lightning")},[mode]);
+  const attempt=useRef({});
   const [shippingReview,setShippingReview]=useState(null);
   const shippingKey=JSON.stringify([form.country,items.map(i=>[i.product.id,i.qty])]);
   useEffect(()=>setShippingReview(null),[shippingKey]);
@@ -146,7 +152,7 @@ export default function Checkout() {
   }, [items, form.country, remoteSettings]);
 
   const [serverShipping,setServerShipping]=useState(null);
-  const automaticShipping=!!remoteSettings?.shippingAutomatic&&!PREVIEW_MODE;
+  const automaticShipping=!!remoteSettings?.shippingAutomatic&&(!PREVIEW_MODE||studio);
   const [quoteRetry,setQuoteRetry]=useState(0);
   useEffect(()=>{
     if(!automaticShipping||!form.country||!items.length||inv)return;
@@ -168,6 +174,8 @@ export default function Checkout() {
   const total = shippingUnavailable
     ? subtotalSats
     : subtotalSats+shippingSatsDisplay;
+  const minor=mode!=="bitcoin" && Number.isSafeInteger(options?.rateMinor) && options.rateMinor>0 && Number.isSafeInteger(total) ? Number((BigInt(total)*BigInt(options.rateMinor)+50000000n)/100000000n):null;
+  const fiatLabel=minor===null?"":new Intl.NumberFormat(language,{style:"currency",currency:options.currency}).format(minor/100);
   const onchainAllowed =
     paymentConfig?.onchainEnabled !== false &&
     (!paymentConfig?.onchainMinSats || total >= paymentConfig.onchainMinSats);
@@ -224,7 +232,7 @@ export default function Checkout() {
     setInv(null);
     setShowPay(false);
     clearActivePayment();
-    const msg = r === "FAILED"
+    const msg = r === "PAYMENT_REVIEW" ? tx("Payment received. Contact the shop. Do not pay again.","Pagamento ricevuto. Contatta il negozio. Non pagare di nuovo.") : r === "FAILED"
       ? tx("Payment failed. You can create a new payment request.", "Pagamento non riuscito. Puoi creare una nuova richiesta.")
       : tx("Invoice expired. You can safely create a new one.", "Fattura scaduta. Puoi crearne una nuova.");
     alert(msg);
@@ -272,7 +280,7 @@ export default function Checkout() {
             const paidRef = inv.paymentHash || onchainId || paymentId;
             return handlePaid(paidRef);
           }
-          if (st === "EXPIRED" || st === "FAILED") return handleExpired(st);
+          if (st === "PAYMENT_REVIEW" || st === "EXPIRED" || st === "FAILED") return handleExpired(st);
         } catch {}
         if (!disposed && !resolvedRef.current) {
           fallbackTimer = setTimeout(poll, isOnchain ? 5000 : 3000);
@@ -299,7 +307,7 @@ export default function Checkout() {
             const paidRef = inv.paymentHash || inv.onchainId || inv.onchainSwapId || inv.swapId || inv.orderId || paymentId;
             handlePaid(paidRef);
           }
-          if (st === "EXPIRED" || st === "FAILED") handleExpired(st);
+          if (st === "PAYMENT_REVIEW" || st === "EXPIRED" || st === "FAILED") handleExpired(st);
         } catch {}
       };
       es.onerror = () => {
@@ -334,12 +342,12 @@ export default function Checkout() {
           <p>{tx("PREVIEW — SIMULATION ONLY", "ANTEPRIMA — SOLO SIMULAZIONE")}</p>
           <h1>{tx("Test payment completed", "Pagamento di prova completato")}</h1>
           <p>{formatSats(previewReceipt.total)} sats</p>
-          <p>{previewReceipt.method === "onchain" ? "Bitcoin" : "Lightning"}</p>
-          <p>{tx("No money transferred. No order created.", "Nessun trasferimento di denaro. Nessun ordine creato.")}</p>
+          <p>{previewReceipt.method === "fiat" ? "Fiat · Studio" : previewReceipt.method === "onchain" ? "Bitcoin" : "Lightning"}</p>
+          <p>{studio ? tx("Saved locally · ","Salvato in locale · ")+previewReceipt.orderId : tx("No money transferred. No order created.", "Nessun trasferimento di denaro. Nessun ordine creato.")}</p>
           <button
             type="button"
             className="button-dark full-button"
-            onClick={() => nav("/paid/demo")}>
+            onClick={() => nav("/paid/"+(previewReceipt.orderId || "demo"))}>
             {tx("Track your test order", "Segui il tuo ordine di prova")}
           </button>
         </div>
@@ -396,6 +404,10 @@ export default function Checkout() {
       }
     }
 
+    if(paymentMethod==="fiat" && (minor===null||minor<1)) {
+      alert(tx("Conversion unavailable. Refresh before retrying.","Conversione non disponibile. Ricarica prima di riprovare."));
+      return;
+    }
     if (!items.length) {
       alert(tx("Your cart is empty.", "Il tuo carrello è vuoto."));
       return;
@@ -412,7 +424,7 @@ export default function Checkout() {
     }
 
     if (pricing.changes.length || shippingPending || quoteWaiting) return;
-    if (PREVIEW_MODE) {
+    if (PREVIEW_MODE && !studio) {
       setPreviewReceipt({ total, method: paymentMethod });
       clear();
       return;
@@ -426,6 +438,20 @@ export default function Checkout() {
       paymentMethod,expectedShippingSats:shippingSatsDisplay
     };
     try {
+      if(studio || paymentMethod==="fiat"){
+        const body={...payload,expectedTotal:total,expectedMinor:paymentMethod==="fiat"?minor:null};
+        const fingerprint=JSON.stringify(body);
+        if(attempt.current.fingerprint!==fingerprint) attempt.current={fingerprint,key:crypto.randomUUID()};
+        const {data}=await api.post(studio?"/studio/order":"/checkout/create-invoice",body,{headers:{"Idempotency-Key":attempt.current.key}});
+        if(!studio){
+          if(!acceptHostedURL(data.url))throw Error("Unavailable");
+          window.location.assign(data.url);return;
+        }
+        if(!data.orderId) throw Error("Studio");
+        setPreviewReceipt(data);
+        clear();
+        return;
+      }
       const r = await api.post("/checkout/create-invoice", payload);
       const pm = r.data?.paymentMethod || paymentMethod;
       const nextInv = { ...r.data, paymentMethod: pm, provider };
@@ -639,10 +665,12 @@ export default function Checkout() {
             <span>03</span>
             <div>
               <h2>{tx("Payment method", "Metodo di pagamento")}</h2>
-              <p>{tx("Choose your Bitcoin payment method.", "Scegli come pagare in Bitcoin.")}</p>
+              <p>{mode==="bitcoin"?tx("Choose your Bitcoin payment method.", "Scegli come pagare in Bitcoin."):tx("Choose a test method","Scegli un metodo di prova")}</p>
             </div>
           </div>
           <div className="checkout-methods">
+            {mode!=="bitcoin" && <button type="button" className={"checkout-method "+(paymentMethod==="fiat"?"active":"")} aria-pressed={paymentMethod==="fiat"} onClick={()=>changePaymentMethod("fiat")}>{fiatLabel} · {studio?"Studio":options.live?tx("Card","Carta"):tx("Test card","Carta di prova")}</button>}
+            {mode!=="fiat" && <>
             <button
               type="button"
               className={`checkout-method ${paymentMethod === "lightning" ? "active" : ""}`} aria-pressed={paymentMethod === "lightning"}
@@ -669,7 +697,7 @@ export default function Checkout() {
                   <small>{tx("Wallet-to-wallet payment", "Pagamento diretto tra wallet")}</small>
                 </span>
                 <span className="checkout-radio" aria-hidden="true"/>
-            </button>
+            </button></>}
           </div>
           <div className="mt-2 text-xs bc-checkout-muted">
             {tx("Lightning payments are usually instant. On-chain payments are monitored automatically until confirmation.", "I pagamenti Lightning sono generalmente immediati. I pagamenti on-chain vengono monitorati automaticamente fino alla conferma.")}
@@ -770,9 +798,10 @@ export default function Checkout() {
             {tx("Shipping is not available for", "Spedizione non disponibile per")} {countryLabel}. {tx("Choose a different country or contact us.", "Scegli un altro paese o contattaci.")}
           </div>
         )}
+        {fiatLabel && options.display==="both" && <p>{tx("Converted total","Totale convertito")} · {fiatLabel}</p>}
         <div className="checkout-total-row checkout-grand-total">
           <div className="font-semibold">{tx("Total", "Totale")}</div>
-          <div className="font-semibold">{formatSats(total)} sats</div>
+          <div className="font-semibold">{fiatLabel && options.display==="fiat" ? fiatLabel : formatSats(total)+" sats"}</div>
         </div>
 
         {inv && (

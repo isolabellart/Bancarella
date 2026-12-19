@@ -1,3 +1,4 @@
+import LocalConsent from "./components/LocalConsent.jsx";
 import "./styles/bancarella-original.css";
 import "./styles/bancarella-refinements.css";
 import React, { lazy, Suspense } from "react";
@@ -12,6 +13,7 @@ const ProductDetail = lazy(() => import("./pages/ProductDetail.jsx"));
 const Cart = lazy(() => import("./pages/Cart.jsx"));
 const Checkout = lazy(() => import("./pages/Checkout.jsx"));
 const Paid = lazy(() => import("./pages/Paid.jsx"));
+const Digital = lazy(() => import("./pages/Digital.jsx"));
 const Orders = lazy(() => import("./pages/Orders.jsx"));
 const About = lazy(() => import("./pages/About.jsx"));
 const Gallery = lazy(() => import("./pages/Gallery.jsx"));
@@ -70,11 +72,13 @@ export default function App() {
           <Route path="/product/:id" element={<ProductDetail />} />
           <Route path="/cart" element={<Cart />} />
           <Route path="/checkout" element={<Checkout />} />
+          {!PREVIEW_MODE && !inFrame && <Route path="/digital" element={<Digital />} />}
           <Route path="/orders" element={PREVIEW_MODE ? <Home /> : <Orders />} />
           <Route path="/paid/:hash" element={<Paid />} />
         </Routes>
         </Suspense>
       </main>
+      {!PREVIEW_MODE && !inFrame && settings?.localAnalytics && <LocalConsent/>}
       <Footer />
     </div>
     </StorefrontLanguageProvider>

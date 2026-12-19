@@ -6,6 +6,8 @@
 
 ---
 
+[Experimental recovery and security lab / Laboratorio di recupero e sicurezza](docs/OWNER-ACTIONS.md) · [Test status / Stato dei test](docs/IMPLEMENTATION-STATUS.md)
+
 <!-- bancarella-screenshots:start -->
 ## Screenshots / Schermate
 
@@ -184,3 +186,6 @@ La revisione documentata adotta la [GNU General Public License v3.0](LICENSE), s
 ---
 
 **Bancarella — Il tuo negozio. I tuoi Bitcoin. La tua libertà.**
+
+## 6.0 · Release candidate / Candidata
+For isolated testing with Node 24 see [Studio](docs/OWNER-ACTIONS.md), [security](docs/ADMIN-SECURITY.md) and [signed updates](docs/UPDATE-SECURITY.md). Test with synthetic data only. Per il collaudo usare un profilo v6 separato. Prima del rilascio consultare il [registro delle verifiche](docs/IMPLEMENTATION-STATUS.md).

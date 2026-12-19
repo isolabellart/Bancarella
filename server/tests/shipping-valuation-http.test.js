@@ -59,6 +59,7 @@ it("indexes shipping independently, requires accepted shipping totals and keeps 
     expect(amountSats).toBe(226000);return {onchainId:"test",onchainAmountSats:amountSats,onchainAddress:"simulated"};
   });
   const ln=await buy("lightning",26000).expect(200);
+  Orders.finishPending(ln.body.orderId,"EXPIRED");
   const chain=await buy("onchain",26000).expect(200);
   const backup=s.backups[0].id;
   ({body:s}=await admin.post(path+"/restore").send({id:backup,token:s.token,confirm:true}).expect(200));

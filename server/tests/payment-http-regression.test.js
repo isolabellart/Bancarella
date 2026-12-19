@@ -1,5 +1,6 @@
+import {createHash} from "node:crypto";
 import request from "supertest";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { freshDb } from "./helpers.js";
 
 const mocks = vi.hoisted(() => ({
@@ -69,16 +70,18 @@ async function setup(provider, overrides = {}) {
 }
 
 describe("HTTP payment regression", () => {
-  it.each(["boltz", "unknown", ""])(
-    "rejects unsupported pending provider: %s",
-    async provider => {
-      const { app, Orders, order } = await setup(
+  describe.each(["boltz", "unknown", ""])("unsupported provider %s", provider => {
+    let fixture;
+    // The first import transforms the entire server. Budget setup separately from HTTP.
+    beforeEach(async () => {
+      fixture = await setup(
         provider,
-        provider === "boltz"
-          ? { boltzSwapId: "legacy-pending-swap" }
-          : {}
+        provider === "boltz" ? { boltzSwapId: "legacy-pending-swap" } : {}
       );
+    }, 20000);
 
+    it("rejects a pending order without querying providers or changing its status", async () => {
+      const { app, Orders, order } = fixture;
       const paymentId = provider === "boltz"
         ? "legacy-pending-swap"
         : order.onchainId;
@@ -86,14 +89,15 @@ describe("HTTP payment regression", () => {
       expect(paymentId).toBeTruthy();
 
       const res = await request(app)
-        .get(`/api/payments/${paymentId}/status`);
+        .get(`/api/payments/${paymentId}/status`)
+        .timeout({ response: 2000, deadline: 3000 });
 
       expect(res.status).toBe(410);
       expect(Orders.get(order.id).status).toBe("PENDING");
       expect(mocks.xpubStatus).not.toHaveBeenCalled();
       expect(mocks.btcpayInvoice).not.toHaveBeenCalled();
-    }
-  );
+    });
+  });
 
   it("preserves historical paid Boltz orders", async () => {
     const { app, Orders, order } = await setup("boltz", {
@@ -141,10 +145,10 @@ describe("HTTP payment regression", () => {
     vi.stubEnv("LIGHTNING_PAYMENT_PROVIDER", "lnurl");
     const verify = vi.fn()
       .mockResolvedValueOnce({ ok: true, json: async () => ({ settled: false }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ settled: true }) });
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ settled: true,preimage:"11".repeat(32) }) });
     vi.stubGlobal("fetch", verify);
     const { app, Orders, Products, product, order } = await setup("", {
-      paymentMethod: "lightning", paymentHash: "aa".repeat(32),
+      paymentMethod: "lightning", paymentHash: createHash("sha256").update(Buffer.alloc(32,17)).digest("hex"),
       onchainId: "", onchainAddress: "", onchainAmountSats: 0,
       lnurlVerifyUrl: "https://example.invalid/receipt", lnurlExpiresAt: Date.now() - 60000
     });

@@ -1,0 +1,5 @@
+# Backup e ripristino / Backup & Restore
+
+Admin → Backup e ripristino. Conferma identità, scegli una frase unica di almeno 16 caratteri, ripetila, scarica il file e ricarica la copia con Verifica backup. Il promemoria indica quando è stato generato l’ultimo archivio. Il browser non può dimostrare la conservazione fuori sede. La password persa non si recupera. Conserva tre copie su due supporti, una fuori sede, e prova spesso il ripristino. Proteggi separatamente seed, account, originali fotografici e software compatibile. Le foto di partenza eliminate dopo la creazione di Deep Zoom non possono essere ricostruite dal backup.
+
+Staging never replaces the running store. Keep the printed restore directory private. Recovered configuration and database are readable by the local owner. Use an encrypted volume, audit local snapshots and remove unneeded copies only after separate authorization. A changed environment or unmodelled file-based configuration can block export. Take a verified backup before replacing any existing shop. Studio archives are isolated from production. See DISASTER-RECOVERY.md.

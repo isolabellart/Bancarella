@@ -26,6 +26,7 @@ export default function Footer() {
           {label(s.atelier, language, "footer", s.atelier.footerLink)}
         </a>}
         <div className="bc-footer-project">
+          {s?.digitalEnabled && <Link to="/digital">{language==="it"?"Prodotti digitali":"Digital products"}</Link>}
           <span>Powered by Bancarella · Open source</span>
           <a
             href="https://github.com/isolabellart/Bancarella"

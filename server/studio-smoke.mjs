@@ -60,7 +60,7 @@ async function check(previous) {
     assert.equal(approved.active,1);
     // The first pass uploads a fourth eligible artwork; it must survive restart.
     assert.deepEqual(approved.allRows.map(row=>row.title).sort(),
-      previous ? ["Demo 01","Demo 02","Demo 03","Synthetic"] : ["Demo 01","Demo 02","Demo 03"]);
+      previous ? ["Demo 01","Demo 03","Synthetic"] : ["Demo 01","Demo 02","Demo 03"]);
     if (previous) {
       const uploaded=approved.allRows.find(row=>row.title==="Synthetic");
       assert.equal(uploaded.mode,"fixed");
@@ -108,6 +108,36 @@ async function check(previous) {
     const response=await get(route);
     assert.equal(response.status,200);
     assert.equal((await sharp(Buffer.from(await response.arrayBuffer())).metadata()).format,"webp");
+    const mine=async path=>(await fetch(origin+path,{headers:{cookie}})).json();
+    const adminOrders=()=>mine("/api/admin/orders");
+    if (!previous) {
+      const item=(await (await get("/api/products")).json()).find(p=>p.title==="Demo 02");
+      const items=[{productId:item.id,qty:1,expectedPriceSats:item.priceSats}];
+      const customer={name:"Test",surname:"Studio",city:"City",province:"GE",country:"IT",address:"Test",postalCode:"00000",contactEmail:"test@example.invalid",contactPhone:"0000000"};
+      const {shippingSats}=await (await post("/api/checkout/shipping-quote",{items,country:"IT"})).json();
+      const order={items,customer,paymentMethod:"lightning",expectedShippingSats:shippingSats,expectedTotal:item.priceSats+shippingSats};
+      const submit=(key,payload=order)=>fetch(origin+"/api/studio/order",{method:"POST",headers:{origin,cookie,"Content-Type":"application/json","Idempotency-Key":key},body:JSON.stringify(payload)});
+      const key=crypto.randomUUID();
+      assert.equal((await submit(key,{...order,expectedTotal:1})).status,409);
+      const [a,b]=await Promise.all([submit(key),submit(key)]);
+      const sale=await a.json();
+      assert.equal(sale.status,"PAID",JSON.stringify(sale));
+      assert.deepEqual(await b.json(),sale);
+      assert.equal((await submit(key,{...order,paymentMethod:"onchain"})).status,409);
+      assert.ok(!(await submit(crypto.randomUUID())).ok);
+      assert.equal((await mine("/api/orders/mine"))[0].id,sale.orderId);
+      assert.equal((await (await get("/api/orders/mine")).json()).length,0);
+      assert.equal((await adminOrders()).length,1);
+      const path="/api/admin/orders/"+sale.orderId+"/status";
+      for(const status of ["PREPARATION","SHIPPED","SHIPPED"]) assert.equal((await post(path,{status,courier:"Studio",tracking:"TEST"})).status,200);
+      assert.equal((await post(path,{status:"PAID"})).status,409);
+      assert.equal((await mine("/api/orders/mine"))[0].status,"SHIPPED");
+    } else {
+      const rows=await adminOrders();
+      assert.equal(rows.length,1);
+      assert.equal(rows[0].status,"SHIPPED");
+      assert.equal((await mine("/api/admin/studio-outbox")).length,9);
+    }
     return route;
   } finally {
     child.kill();
@@ -118,7 +148,7 @@ async function check(previous) {
 try {
   const first=await check();
   await check(first);
-  assert(readdirSync(join(home,"Library","Application Support","Bancarella","Studio-Unified-20261214"))
+  assert(readdirSync(join(home,"Library","Application Support","Bancarella","Studio-Recovery-v6"))
     .some(name=>name.startsWith("before-start-")));
   console.log("Studio smoke OK",process.platform,process.arch);
 } finally {
