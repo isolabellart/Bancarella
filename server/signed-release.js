@@ -17,7 +17,7 @@ export function trustRoots() {
     return [];
   }
 }
-export function verifyPackage(envelope, keys, installed = false) {
+export function verifyManifest(envelope, keys, installed = false) {
   const { signed, signatures } = envelope;
   must(
     typeof signed === "string" &&
@@ -63,6 +63,10 @@ export function verifyPackage(envelope, keys, installed = false) {
       m.expires - m.issued <= 30 * 86400000,
   );
   if (!installed) must(m.issued <= Date.now() && m.expires > Date.now());
+  return m;
+}
+export function verifyPackage(envelope,keys,installed=false) {
+  const m=verifyManifest(envelope,keys,installed);
   must(["web", "packing-list"].includes(m.id));
   const files = new Map();
   must(Array.isArray(m.files) && m.files.length <= 128);
@@ -99,6 +103,7 @@ export function updates(
   {
     keys = trustRoots(),
     supported = false,
+    controller,
     activate = () => {},
     probe = () => true,
   } = {},
@@ -146,7 +151,7 @@ export function updates(
         packing = load("packing-list");
       } catch {}
     res.json({
-      available,
+      available,edition, runtime:controller?.info(),
       channel: "stable",
       web: web?.sequence || 0,
       packing: packing?.sequence || 0,
@@ -189,10 +194,18 @@ export function updates(
   });
   let busy = false;
   return {
-    async apply({ operation, envelope }, snapshot) {
+    async apply(body, snapshot) {
+      const { operation,envelope }=body;
       must(supported && trusted && !busy);
       busy = true;
       try {
+        if(operation==="runtime"){
+          must(controller);
+          const result=await controller.request(body,snapshot);
+          audit(db,"runtime.request");
+          return result;
+        }
+        must(!controller?.info().pending);
         must(["install", "rollback", "disable"].includes(operation));
         const install = operation === "install";
         const item = install

@@ -1,5 +1,7 @@
 import {probeRelease} from "./release-health.js";
 import {registerDigital} from "./digital.js";
+import {runtime} from "./runtime-release.js";
+import {trustRoots} from "./signed-release.js";
 import {edition,pages as editionPages,mountEdition} from "./edition.js";
 import {adoptionRoutes} from "./adoption.js";
 import {analytics} from "./analytics.js";
@@ -1176,7 +1178,7 @@ app.post(
   })
 );
 
-app.get("/api/health", (req, res) => res.json({ ok: true }));
+app.get("/api/health", (req, res) => res.json({ ok: true,runtime:process.env.BC_RUNTIME_SEQUENCE }));
 app.get("/api/public-settings", async (req, res) => {
   const settings = Settings.getPublic();
     if (PREVIEW_MODE) {
@@ -1610,7 +1612,9 @@ const digitalEnabled=!TEST_MODE&&!PREVIEW_MODE&&PAYMENT_PROVIDER==="lnurl"&&proc
 registerDigital(app,db,security,Orders,{enabled:digitalEnabled,invoice:amount=>createInvoiceSats({amount,memo:"Digital product"})});
 const counts=analytics(app,db,security,{excluded:TEST_MODE||PREVIEW_MODE});
 const baseIndex=DEV?"":loadIndexHtml(path.resolve(__dirname,"../client/dist"));
-const updater=updates(app,db,security,{supported:!DEV&&!PREVIEW_MODE,probe:item=>probeRelease(item,Number(PORT)),activate:html=>{cachedIndexHtml=html||baseIndex}});
+const controller=!TEST_MODE&&!PREVIEW_MODE&&process.env.BC_RUNTIME_ROOT && path.isAbsolute(process.env.DB_FILE||"") ?
+  runtime(process.env.BC_RUNTIME_ROOT,db,trustRoots()):undefined;
+const updater=updates(app,db,security,{controller,supported:!DEV&&!PREVIEW_MODE,probe:item=>probeRelease(item,Number(PORT)),activate:html=>{cachedIndexHtml=html||baseIndex}});
 recoveryRoutes(app,db,security,{updater,studio:TEST_MODE && process.env.STUDIO_PRICING==="true"});
 app.get("/api/admin/me", (req, res) => res.json({ loggedIn: !!req.session?.admin, lang: ADMIN_LANG }));
 app.get("/api/admin/config", (req, res) => res.json({ lang: ADMIN_LANG }));

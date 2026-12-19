@@ -67,13 +67,13 @@ export default function Updates({ extensions = false }) {
     try {
       await api.post(
         base + "/apply",
-        { operation, envelope: candidate?.envelope, pin, password, code },
+        { operation, sequence:info.runtime?.next?.sequence,digest:info.runtime?.next?.digest,envelope: candidate?.envelope, pin, password, code },
         { headers: headers() },
       );
       setCandidate(null);
       setList(null);
       await refresh();
-      setNotice(
+      setNotice(operation==="runtime"?t("Richiesta in coda. Verifica lo stato dopo il riavvio.","Queued. Check status after restart."):
         t(
           "Operazione riuscita. Ricarica la pagina per usare la versione attiva.",
           "Done. Reload to use the active version.",
@@ -163,6 +163,12 @@ export default function Updates({ extensions = false }) {
           ) : (
             <>
               <fieldset disabled={busy}>
+                {!extensions && info.runtime && <section>
+                  <h2>{t("Applicazione completa","Full application")} · v{info.runtime.active}</h2>
+                  <p>{info.runtime.pending?t("In coda","Queued"):info.runtime.result}</p>
+                  {info.runtime.next && <><p>v{info.runtime.next.sequence} · {info.runtime.next.notes}</p>
+                    <button disabled={!ready||info.runtime.pending} onClick={()=>apply("runtime")}>{t("Aggiorna applicazione","Update application")}</button></>}
+                </section>}
                 <label>
                   {t("Importa pacchetto firmato", "Import signed package")}
                   <input
@@ -230,7 +236,7 @@ export default function Updates({ extensions = false }) {
             </>
           )}
           {extensions && (
-            <h2>Bancarella Plus · {t("Non disponibile", "Unavailable")}</h2>
+            <h2>{info.edition && info.edition!=="Bancarella" ? info.edition+" · "+t("Installata","Installed") : "Bancarella Plus · "+t("Non installata","Not installed")}</h2>
           )}
         </>
       )}
