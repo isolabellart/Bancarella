@@ -44,7 +44,7 @@ async function health(sequence){
 for(const event of ["SIGINT","SIGTERM"])process.once(event,()=>{closing=true;void stop()});
 try{
   if(control.info().trial)await control.run({stop,start,health});
-  else {const n=control.verifyActive();start(n);if(!await health(n))throw Error("Startup failed")}
+  else {const n=control.verifyActive();start(n);if(!await health(n)&&!closing)throw Error("Startup failed")}
   while(!closing){
     await wait(2000);
     if(closing)break;
@@ -57,7 +57,8 @@ try{
           if(!await health(n))throw Error("Final startup failed");
         }
       }
-      catch{if(!child||control.info().trial)throw Error("Reconciliation required");
+      catch{if(closing)break;
+        if(!child||control.info().trial)throw Error("Reconciliation required");
         console.error("Runtime request rejected or rolled back");
         if(existsSync(join(root,"request.json")))renameSync(join(root,"request.json"),join(root,"rejected-"+Date.now()+".json"));
       }
