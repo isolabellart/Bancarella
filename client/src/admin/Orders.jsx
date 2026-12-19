@@ -11,10 +11,11 @@ export default function Orders() {
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState(null);
   const [shippingInputs, setShippingInputs] = useState({});
-  const studio = import.meta.env.VITE_PREVIEW_MODE === "true";
-  const pendingShipment = order => ["PAID","PREPARATION"].includes(order.status);
+  const studio = import.meta.env.VITE_PREVIEW_MODE === "true" && import.meta.env.VITE_LOCAL_STUDIO!=="true";
+  const pendingShipment = order => ["PAID","PREPARATION","PAYMENT_REVIEW"].includes(order.status);
   const visible = orders.filter(o => filter==="all" || (filter==="todo" ? pendingShipment(o) : o.status===filter));
   const LABEL = useMemo(() => ({
+    PAYMENT_REVIEW:t("PAGATO · VERIFICA DISPONIBILITÀ","PAID · CHECK STOCK"),
     PENDING: t("IN ATTESA", "PENDING"),
     EXPIRED: t("SCADUTO", "EXPIRED"),
     FAILED: t("PAGAMENTO FALLITO", "FAILED"),
@@ -61,15 +62,6 @@ export default function Orders() {
     await api.post(`/admin/orders/${id}/status`, { status, ...(extras || {}) });
     refresh();
   }
-  async function del(id) {
-    if (!confirm(t(
-      "Eliminare questo ordine? L'operazione è irreversibile.",
-      "Delete this order? This cannot be undone."
-    ))) return;
-    await api.delete(`/admin/orders/${id}`);
-    refresh();
-  }
-
   async function markShipped(o) {
     const inputs = shippingInputs[o.id] || { courier: o.courier || "", tracking: o.tracking || "" };
     const courier = String(inputs.courier || "").trim();
@@ -104,6 +96,7 @@ export default function Orders() {
           {Object.entries(LABEL).map(([id,name])=><option key={id} value={id}>{name}</option>)}
         </select>
       </div>
+      {import.meta.env.VITE_LOCAL_STUDIO==="true" && <p>{t("Studio · Ordini simulati, nessun invio esterno","Studio · Simulated orders, local delivery only")}</p>}
       {studio && <p>{t("Studio locale · Ordini in sola lettura","Local Studio · Read-only orders")}</p>}
       {err && <div role="alert">
         {t("Non riesco a caricare gli ordini.","Could not load orders.")}
@@ -322,20 +315,12 @@ export default function Orders() {
           </div>
 
           {!studio && <div className="mt-4 flex flex-wrap gap-2">
-            {/* Vai a PAGATO da PREPARATION o SHIPPED */}
-            {(o.status === "PREPARATION" || o.status === "SHIPPED") && (
-              <AsyncButton onClick={()=>setStatus(o.id,"PAID")} busyText={t("Aggiorno...", "Updating...")}>
-                {t('Segna "Pagato"', 'Mark "Paid"')}
-              </AsyncButton>
+            {o.status==="PAYMENT_REVIEW" && <p role="alert">{t(
+              "Pagamento ricevuto. Opera non assegnata. Verifica gli ordini prima di procedere.",
+              "Payment received. No stock allocated. Reconcile orders before fulfilment.")}</p>}
+            {o.status==="PAID" && (
+              <AsyncButton onClick={()=>setStatus(o.id,"PREPARATION")}>{t("In preparazione","Prepare")}</AsyncButton>
             )}
-
-            {/* Vai a IN PREPARAZIONE da PAID o SHIPPED */}
-            {(o.status === "PAID" || o.status === "SHIPPED") && (
-              <AsyncButton onClick={()=>setStatus(o.id,"PREPARATION")} busyText={t("Aggiorno...", "Updating...")}>
-                {t('Segna "In preparazione"', 'Mark "In preparation"')}
-              </AsyncButton>
-            )}
-
             {/* Vai a SPEDITO da PAID o PREPARATION - asks courier+tracking first */}
             {(o.status==="PAID" || o.status==="PREPARATION") && (
               <AsyncButton onClick={()=>markShipped(o)} busyText={t("Aggiorno...", "Updating...")}>
@@ -343,19 +328,7 @@ export default function Orders() {
               </AsyncButton>
             )}
 
-            <AsyncButton onClick={()=>del(o.id)} busyText={t("Elimino...", "Deleting...")}>
-              {t("Elimina ordine", "Delete order")}
-            </AsyncButton>
           </div>}
-
-          {!studio && o.status==="PENDING" && (
-            <div className="mt-2 text-xs text-white/60">
-              {t(
-                "Verifica il pagamento prima di eliminare questo ordine.",
-                "Check the payment before deleting this order."
-              )}
-            </div>
-          )}
         </details>
       ))}
     </div>

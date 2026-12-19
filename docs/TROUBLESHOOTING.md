@@ -1,0 +1,3 @@
+# Diagnostica / Troubleshooting
+
+If a code fails, synchronize clocks and use the next unused code. Check proxy and cookie settings. On a private local terminal with writers stopped and an existing protected configuration, `node server/recovery-cli.mjs replace-factor /absolute/path/.env` requires a new encrypted backup, new TOTP verification and confirmation of offline recovery codes. Do not use shared terminals. This procedure does not recover lost vault keys. For a rejected archive check space, version, edition, file permissions, passphrase and environment overrides. Never attach backups, credentials, invoices or customer data to issues.

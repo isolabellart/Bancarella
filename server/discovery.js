@@ -80,7 +80,7 @@ function productContent(product) {
   return { body, description: description || product.subtitle || "" };
 }
 
-export function readablePage(base, { origin, path, title, description, product, catalog }) {
+export function readablePage(base, { origin, path, title, description, product, catalog, testimonials=[] }) {
   // Defence in depth: never render unpublished artwork data.
   if (product?.hidden) return base;
   const canonical = origin ? origin+path : "";
@@ -97,6 +97,16 @@ export function readablePage(base, { origin, path, title, description, product, 
     if (origin) schema.image=origin+src;
     body += '<img src="'+html(src)+'" alt="'+html(title)+'">';
   }
+  if(path==="/"&&testimonials.length){
+    body+='<section id="testimonials"><h2>They Loved It!</h2>';
+    for(const entry of testimonials){
+      if(!/^nevent1[a-z0-9]+$/i.test(entry.identifier)||!entry.author?.pubkey)continue;
+      const link="https://njump.me/"+entry.identifier;
+      body+='<figure><blockquote cite="'+link+'">'+html(entry.content)+'</blockquote>'+
+        '<figcaption><a rel="noreferrer" href="'+link+'">'+html(entry.author.name)+'</a> · '+html(entry.author.pubkey)+'</figcaption></figure>';
+    }
+    body+='</section>';
+  }
   if (path==="/gallery") {
     body += "<ul>"+catalog().map(row=>'<li><a href="/product/'+encodeURIComponent(row.id)+'">'+
       html(row.title)+"</a></li>").join("")+"</ul>";
@@ -107,7 +117,7 @@ export function readablePage(base, { origin, path, title, description, product, 
   const main = '<main>'+body+'<a href="/gallery">Catalogue</a></main>';
   // React createRoot replaces this initial markup on mount. Readers that
   // don't execute JavaScript receive normal HTML, not just a noscript block.
-  if (product && page.includes('<div id="root"></div>')) {
+  if ((product || testimonials.length) && page.includes('<div id="root"></div>')) {
     return page.replace('<div id="root"></div>',()=>'<div id="root">'+main+'</div>');
   }
   return page.replace("</body>",()=>'<noscript>'+main+'</noscript></body>');

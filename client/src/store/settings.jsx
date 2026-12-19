@@ -44,6 +44,7 @@ function applySelectedFonts(displayFont, bodyFont) {
   document.documentElement.style.setProperty("--font-display", `"${display.family}", ${FONT_FALLBACK}`);
   document.documentElement.style.setProperty("--font-body", `"${body.family}", ${FONT_FALLBACK}`);
 
+  if(import.meta.env.VITE_LOCAL_STUDIO==="true")return;
   let link = document.querySelector('link[data-managed="ls-google-fonts"]');
   if (!link) {
     link = document.createElement("link");

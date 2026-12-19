@@ -7,6 +7,7 @@ import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 
 const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
 
+const studio=PREVIEW_MODE && import.meta.env.VITE_LOCAL_STUDIO==="true";
 const DEMO_ORDER = {
   id: "DEMO-001",
   status: "PAID",
@@ -96,7 +97,7 @@ export default function Paid() {
   useEffect(() => {
     let cancelled = false;
     async function load() {
-      if (PREVIEW_MODE) {
+      if (PREVIEW_MODE && !studio) {
         setOrder({
           ...DEMO_ORDER,
           status: demoStatus
@@ -297,7 +298,8 @@ export default function Paid() {
 
   return (
     <section className="pt-8 md:pt-12 bc-order-page">
-      {PREVIEW_MODE && (
+      {studio && <p className="bc-order-demo">Studio · {tx("Local simulation","Simulazione locale")}</p>}
+      {PREVIEW_MODE && !studio && (
         <div className="bc-order-demo">
           <strong>{tx("PREVIEW — SIMULATION ONLY", "ANTEPRIMA — SOLO SIMULAZIONE")}</strong>
           <p>{tx(

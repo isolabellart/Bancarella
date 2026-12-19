@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import {generateKeyPairSync,sign} from "node:crypto";
+import {mkdtempSync,mkdirSync,writeFileSync,symlinkSync,readFileSync,realpathSync} from "node:fs";
+import {join} from "node:path";
+import {tmpdir} from "node:os";
+import Database from "better-sqlite3";
+import {inventory,runtime} from "./runtime-release.js";
+import {edition} from "./edition.js";
+const root=realpathSync(mkdtempSync(join(tmpdir(),"bc-slot-")));
+const file=join(root,"synthetic.sqlite");
+const db=new Database(file);
+db.exec("CREATE TABLE shop_edition(id,edition);CREATE TABLE orders(status);CREATE TABLE recovery_state(id,hold);INSERT INTO recovery_state VALUES(1,0);CREATE TABLE release_slots(id,active)");
+db.prepare("INSERT INTO shop_edition VALUES(1,?)").run(edition);
+const pairs=[generateKeyPairSync("ed25519"),generateKeyPairSync("ed25519")];
+const keys=pairs.map(p=>p.publicKey.export({format:"pem",type:"spki"}));
+const write=(name,data)=>writeFileSync(join(root,name),JSON.stringify(data));
+for(const sequence of [1,2,3,4]){
+ const dir=join(root,"v"+sequence);
+ for(const folder of ["client/dist","server"])mkdirSync(join(dir,folder),{recursive:true});
+ for(const name of ["client/dist/index.html","server/index.js","server/package-lock.json","client/package-lock.json"])
+ writeFileSync(join(dir,name),"test-"+sequence);
+ const signed=JSON.stringify({id:"runtime",format:1,api:1,migration:"none",schema:1,edition,sequence,channel:"stable",notes:"test",issued:Date.now(),expires:Date.now()+300000,os:process.platform,arch:process.arch,node:process.versions.node.split('.')[0],digest:inventory(dir)});
+ write("v"+sequence+".json",{signed,signatures:pairs.map(p=>sign(null,Buffer.from(signed),p.privateKey).toString("base64"))});
+}
+write("state.json",{active:1,highest:1});symlinkSync("v1",join(root,"current"));
+const c=runtime(root,db,keys);
+let snapshots=0;
+const queue=async sequence=>{write("latest.json",{sequence});await c.request(c.info().next,async()=>{snapshots++})};
+const ops={start:()=>{},stop:()=>{},health:n=>n!==3};
+assert.equal(c.verifyActive(),1);await queue(2);await c.run(ops);assert.equal(c.info().active,2);
+db.exec("INSERT INTO orders VALUES('PAID')");
+await queue(3);await assert.rejects(c.run(ops));assert.equal(c.info().result,"rollback");
+assert.equal(db.prepare("SELECT count(*) FROM orders").pluck().get(),1);
+assert.equal(c.info().next,undefined);
+const state=JSON.parse(readFileSync(join(root,"state.json")));
+write("state.json",{...state,trial:3});await c.run(ops);assert.equal(c.info().trial,null);
+db.exec("INSERT INTO orders VALUES('PENDING')");await assert.rejects(queue(4));
+db.exec("UPDATE orders SET status='PAID'");await queue(4);
+writeFileSync(join(root,'v4/server/index.js'),"changed");await assert.rejects(c.run(ops));
+assert.equal(snapshots,3);assert.equal(c.info().active,2);
+db.close();console.log("Signed slots OK: interrupted trial, health rollback, payment retention, pending hold, downgrade and tamper rejection");
