@@ -27,6 +27,18 @@ export async function pack({source,output,sequence,from=[edition],notes,issued,p
   }
   for(const n of ["LICENSE","LICENSE.md","NOTICE","COPYING","CORE-REVISION"])if(fs.existsSync(join(source,n)))fs.copyFileSync(join(source,n),join(dir,"server",n));
   put(join(dir,"server"),"update-keys.json",keys);
+  // Carry the client dependency notices alongside compiled assets.
+  const notices=[];
+  const client=join(source,"client");
+  for(const [name,meta] of Object.entries(JSON.parse(fs.readFileSync(join(client,"package-lock.json"))).packages)){
+   if(!name||meta.dev||!name.startsWith("node_modules/")||name.includes(".."))continue;
+   const p=join(client,name);
+   if(!fs.existsSync(p))continue;
+   notices.push([name,meta.version,meta.license].join(" "));
+   for(const f of fs.readdirSync(p).sort())if(/^(licen[cs]e|copying|notice)([.-].*)?$/i.test(f)&&fs.lstatSync(join(p,f)).isFile())notices.push(fs.readFileSync(join(p,f),"utf8"));
+  }
+  if(!notices.length)throw Error("Materialize locked client dependencies before packaging");
+  fs.writeFileSync(join(dir,"client/dist/THIRD-PARTY.txt"),notices.join("\n"));
   const files=[];
   function visit(p){
    for(const name of fs.readdirSync(p).sort()){

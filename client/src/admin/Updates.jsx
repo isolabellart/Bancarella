@@ -260,8 +260,8 @@ export default function Updates({ extensions = false }) {
               </fieldset>
             </>
           )}
-          {extensions && (
-            <h2>{info.edition && info.edition!=="Bancarella" ? info.edition+" · "+t("Installata","Installed") : "Bancarella Plus · "+t("Non installata","Not installed")}</h2>
+          {extensions && info.edition && info.edition!=="Bancarella" && (
+            <h2>{info.edition} · {t("Installata","Installed")}</h2>
           )}
         </>
       )}

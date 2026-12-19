@@ -143,7 +143,7 @@ export function feed(root,keys,edition){
    await extract(await get(m.archive+".bcr",token,180000),m,root);
    validate(root,keys,envelope);
    put(root,"v"+m.sequence+".json",envelope);
-   if(token)put(root,"access.json",{origin:configured,token});
+   if(token&&(m.edition!==edition||body.access&&m.from.length>1))put(root,"access.json",{origin:configured,token});
    put(root,"roots.json",envelope.history||[]);
    put(root,"latest.json",{sequence:m.sequence});
   }
