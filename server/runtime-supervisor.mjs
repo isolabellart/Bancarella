@@ -11,7 +11,7 @@ import {probeRelease} from "./release-health.js";
 const {BC_RUNTIME_ROOT:root,DB_FILE:file,DOTENV_CONFIG_PATH:config,PORT}=process.env;
 if(!process.getuid()||![root,file,config].every(p=>p&&isAbsolute(p)&&realpathSync(p)===p)||
    [file,config].some(p=>p.startsWith(root+"/"))||trustRoots().length<2||!Number.isInteger(Number(PORT))||Number(PORT)<1024||Number(PORT)>65535) throw Error("Missing isolated runtime configuration");
-const db=new Database(file,{readonly:true,fileMustExist:true});
+const db=new Database(file,{fileMustExist:true});
 const control=runtime(root,db,trustRoots());
 let child,closing=false;
 async function stop(){
@@ -22,10 +22,10 @@ async function stop(){
   }
   child=null;
 }
-function start(sequence){
+function start(sequence,trial=false){
   const cwd=realpathSync(join(root,"current"));
   if(child||closing||cwd!==join(root,"v"+sequence))throw Error("Unexpected active directory");
-  child=spawn(process.execPath,["server/index.js"],{cwd,env:{...process.env,NODE_ENV:"production",HOST:"127.0.0.1",BC_RUNTIME_SEQUENCE:String(sequence)},stdio:["ignore","inherit","inherit","ipc"]});
+  child=spawn(process.execPath,["server/index.js"],{cwd,env:{...process.env,BC_TRIAL:trial?"1":"0",NODE_ENV:"production",HOST:"127.0.0.1",BC_RUNTIME_SEQUENCE:String(sequence)},stdio:["ignore","inherit","inherit","ipc"]});
 }
 async function health(sequence){
   for(let i=0;i<30;i++){
@@ -50,7 +50,13 @@ try{
     if(closing)break;
     if(!child||child.exitCode!==null||child.signalCode)throw Error("Worker stopped");
     if(existsSync(join(root,"request.json"))) {
-      try{await control.run({stop,start,health})}
+      try{
+        await control.run({stop,start,health});
+        if(control.info().result==="installed"){
+          await stop();const n=control.verifyActive();start(n);
+          if(!await health(n))throw Error("Final startup failed");
+        }
+      }
       catch{if(!child||control.info().trial)throw Error("Reconciliation required");
         console.error("Runtime request rejected or rolled back");
         if(existsSync(join(root,"request.json")))renameSync(join(root,"request.json"),join(root,"rejected-"+Date.now()+".json"));

@@ -669,7 +669,7 @@ export default function Checkout() {
             </div>
           </div>
           <div className="checkout-methods">
-            {mode!=="bitcoin" && <button type="button" className={"checkout-method "+(paymentMethod==="fiat"?"active":"")} aria-pressed={paymentMethod==="fiat"} onClick={()=>changePaymentMethod("fiat")}>{fiatLabel} · {studio?"Studio":tx("Test card","Carta di prova")}</button>}
+            {mode!=="bitcoin" && <button type="button" className={"checkout-method "+(paymentMethod==="fiat"?"active":"")} aria-pressed={paymentMethod==="fiat"} onClick={()=>changePaymentMethod("fiat")}>{fiatLabel} · {studio?"Studio":options.live?tx("Card","Carta"):tx("Test card","Carta di prova")}</button>}
             {mode!=="fiat" && <>
             <button
               type="button"

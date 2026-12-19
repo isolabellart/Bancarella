@@ -50,7 +50,7 @@ async function waitFor(n,expected){
   assert.equal(child.exitCode,null);
   try{
    const status=JSON.parse(fs.readFileSync(join(root,"state.json")));
-   if((!expected||status.result===expected)&&status.active===n&&(await (await fetch(url+"/api/health")).json()).runtime===String(n)&&
+   if(!status.trial&&(!expected||status.result===expected)&&status.active===n&&(await (await fetch(url+"/api/health")).json()).runtime===String(n)&& (await fetch(url+"/api/admin/me")).ok &&
     (await (await fetch(url+"/admin")).text()).includes("revision "+n))return;
   }catch{}
   await delay(250);

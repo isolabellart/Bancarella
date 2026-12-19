@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import {join,resolve,relative} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {edition} from './edition.js';
-import {verifyManifest} from './signed-release.js';
+import {feed,validate} from './release-feed.js';
 function check(ok){if(!ok) throw Error('Runtime update refused')}
 const hash=data=>createHash("sha256").update(data).digest('hex');
 const read=f=>JSON.parse(fs.readFileSync(f,'utf8'));
@@ -43,8 +43,11 @@ export function runtime(root,db,keys){
   const stateFile=join(root,'state.json'),link=join(root,'current'),queue=join(root,'request.json');
   const slot=n=>{check(Number.isSafeInteger(n)&&n>0);return join(root,'v'+n)};
   const state=()=>read(stateFile);
+  const activeEdition=()=>db.prepare("SELECT edition FROM shop_edition WHERE id=1").pluck().get()||edition;
+  const channel=feed(root,keys,edition);
   function verify(n,installed=false,deep=false){
-    const m=verifyManifest(read(join(root,'v'+n+'.json')),keys,installed);
+    const m=validate(root,keys,read(join(root,'v'+n+'.json')),installed);
+    if(!installed)check(m.edition===activeEdition()||m.archive&&m.from.includes(activeEdition()));
     check(m.id==='runtime'&&m.sequence===n&&m.node===process.versions.node.split('.')[0]&&m.os===process.platform&&m.arch===process.arch&&/^[a-f0-9]{64}$/.test(m.digest));
     if(deep)check(inventory(slot(n))===m.digest);
     return m;
@@ -58,7 +61,7 @@ export function runtime(root,db,keys){
     const space=fs.statfsSync(root,{bigint:true});
     check(space.bavail*space.bsize>=16777216n);
     check(!db.prepare("SELECT hold FROM recovery_state WHERE id=1").pluck().get() &&
-      db.prepare("SELECT edition FROM shop_edition WHERE id=1").pluck().get()===edition &&
+      db.prepare("SELECT edition FROM shop_edition WHERE id=1").pluck().get()===verify(state().active,true).edition &&
       !db.prepare("SELECT 1 FROM orders WHERE status IN ('PENDING','PAYMENT_REVIEW')").get() &&
       !db.prepare("SELECT 1 FROM release_slots WHERE id='web' AND active IS NOT NULL").get());
   }
@@ -66,7 +69,7 @@ export function runtime(root,db,keys){
     const s=state();
     let next;
     try{const m=candidate(); next={sequence:m.sequence,notes:m.notes,digest:m.digest}}catch{}
-    return {active:s.active,next,trial:s.trial,pending:fs.existsSync(queue),result:s.result};
+    return {online:!!channel,active:s.active,next,trial:s.trial,pending:fs.existsSync(queue),result:s.result};
   }
   async function request(body,backup){
     const m=candidate();
@@ -86,10 +89,24 @@ export function runtime(root,db,keys){
     const s=state();
     check(s.highest>=s.active);
     const integrity=()=>check(db.pragma("integrity_check",{simple:true})==="ok"&&!db.pragma("foreign_key_check").length);
-    const schema=()=>hash(JSON.stringify(db.prepare("SELECT type,name,sql FROM sqlite_schema ORDER BY type,name").all()));
+    const definitions=()=>db.prepare("SELECT type,name,sql FROM sqlite_schema ORDER BY type,name").all().map(row=>hash(JSON.stringify(row)));
+    const schema=()=>hash(JSON.stringify(definitions()));
+    function compatible(){
+      if(schema()===s.schema)return true;
+      const after=new Set(definitions());
+      return !!s.original&&s.original.every(h=>after.has(h));
+    }
+    function transition(target){
+      if(activeEdition()===target)return;
+      db.transaction(()=>{
+        check(!db.prepare("SELECT 1 FROM orders WHERE status IN ('PENDING','PAYMENT_REVIEW')").get());
+        check(db.prepare("UPDATE shop_edition SET edition=? WHERE id=1").run(target).changes===1);
+        db.exec("DELETE FROM admin_sessions;UPDATE release_slots SET active=NULL,previous=NULL,trial=0");
+      }).immediate();
+    }
     async function revert(){
-      await stop();integrity();check(schema()===s.schema);
-      verify(s.active,true,true);
+      await stop();integrity();check(compatible());
+      transition(verify(s.active,true,true).edition);
       select(s.active);await start(s.active);check(await health(s.active));
       atomic(root,'state.json',{...s,trial:null,result:'rollback'});
     }
@@ -100,14 +117,14 @@ export function runtime(root,db,keys){
     const req=read(queue),next=candidate();
     check(req.sequence===next.sequence&&req.digest===next.digest&&Math.abs(req.at-Date.now())<900000);
     verify(next.sequence,false,true);verify(s.active,true,true);ready();
-    s.trial=next.sequence;s.highest=next.sequence;s.schema=schema();
+    s.trial=next.sequence;s.highest=next.sequence;s.schema=schema();s.original=definitions();
     atomic(root,'state.json',s);
     try{
       fs.renameSync(queue,join(root,'requested-'+next.sequence+'.json'));
       await stop();ready();integrity();
       check(schema()===s.schema&&verify(next.sequence,false,true).digest===next.digest);
-      select(next.sequence);await start(next.sequence);
-      check(await health(next.sequence));integrity();check(schema()===s.schema);
+      transition(next.edition);select(next.sequence);await start(next.sequence,true);
+      check(await health(next.sequence));integrity();check(compatible()&&activeEdition()===next.edition);
       atomic(root,'state.json',{active:next.sequence,highest:next.sequence,previous:s.active,result:'installed'});
     }catch(error){await revert();throw error}
   }
@@ -116,5 +133,5 @@ export function runtime(root,db,keys){
     verify(s.active,true,true);
     return s.active;
   }
-  return {info,request,run,verifyActive};
+  return {info,request,run,verifyActive,channel};
 }

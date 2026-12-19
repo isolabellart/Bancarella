@@ -17,7 +17,7 @@ export function trustRoots() {
     return [];
   }
 }
-export function verifyManifest(envelope, keys, installed = false) {
+export function verifyManifest(envelope, keys, installed = false, expected = edition) {
   const { signed, signatures } = envelope;
   must(
     typeof signed === "string" &&
@@ -44,7 +44,7 @@ export function verifyManifest(envelope, keys, installed = false) {
   const m = JSON.parse(signed);
   must(
     m.format === 1 &&
-      m.edition === edition &&
+      m.edition === expected &&
       m.channel === "stable" &&
       m.api === 1 &&
       m.schema === 1 &&
@@ -143,6 +143,11 @@ export function updates(
       activate(null);
     }
   const prefix = "/api/admin/updates";
+  app.post(prefix+"/catalog",requireAdmin,security.csrf,async(req,res)=>{
+    if(!supported||!controller?.channel)return res.sendStatus(404);
+    try{res.set("Cache-Control","no-store").json(await controller.channel.list(req.body?.access))}
+    catch{res.sendStatus(422)}
+  });
   app.get(prefix, requireAdmin, (req, res) => {
     const available = trusted && supported;
     let packing;
@@ -199,6 +204,14 @@ export function updates(
       must(supported && trusted && !busy);
       busy = true;
       try {
+        if(operation==="download"){
+          must(controller?.channel&&!controller.info().pending);
+          await controller.channel.stage(body);
+          {
+            const result=await controller.request(body,snapshot);
+            audit(db,"runtime.download");return result;
+          }
+        }
         if(operation==="runtime"){
           must(controller);
           const result=await controller.request(body,snapshot);

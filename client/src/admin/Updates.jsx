@@ -12,6 +12,17 @@ export default function Updates({ extensions = false }) {
     [password, setPassword] = useState(""),
     [busy, setBusy] = useState(false),
     [list, setList] = useState(null);
+  const [offer,setOffer]=useState("");
+  const [access,setAccess]=useState(""),[choices,show]=useState(null);
+  async function search(){
+    setBusy(true);setNotice("");show(null);
+    try{
+      const {data}=await api.post(base+"/catalog",{access},{headers:headers()});
+      show(data.items);setOffer(data.offer||"");
+      if(!data.items.length)setNotice(t("Nessuna versione compatibile più recente.","No newer compatible version found."));
+    }catch{setNotice(t("Canale non raggiungibile o accesso non valido.","Channel unavailable or invalid access."))}
+    finally{setBusy(false)}
+  }
   const base = "/admin/updates";
   const failed = () =>
     setNotice(
@@ -52,7 +63,7 @@ export default function Updates({ extensions = false }) {
       setBusy(false);
     }
   }
-  async function apply(operation) {
+  async function apply(operation,item) {
     if (
       !confirm(
         t(
@@ -67,13 +78,14 @@ export default function Updates({ extensions = false }) {
     try {
       await api.post(
         base + "/apply",
-        { operation, sequence:info.runtime?.next?.sequence,digest:info.runtime?.next?.digest,envelope: candidate?.envelope, pin, password, code },
+        { operation, access:operation==="download"?access:undefined,sequence:item?.sequence??info.runtime?.next?.sequence,digest:item?.digest??info.runtime?.next?.digest,envelope: candidate?.envelope, pin, password, code },
         { headers: headers() },
       );
       setCandidate(null);
+      if(operation==="download"){show(null);setAccess("")}
       setList(null);
       await refresh();
-      setNotice(operation==="runtime"?t("Richiesta in coda. Verifica lo stato dopo il riavvio.","Queued. Check status after restart."):
+      setNotice(["runtime","download"].includes(operation)?t("Richiesta in coda. Verifica lo stato dopo il riavvio.","Queued. Check status after restart."):
         t(
           "Operazione riuscita. Ricarica la pagina per usare la versione attiva.",
           "Done. Reload to use the active version.",
@@ -125,8 +137,8 @@ export default function Updates({ extensions = false }) {
                   "List items to pack for paid orders.",
                 )
               : t(
-                  "Solo interfaccia web. Il backend resta invariato.",
-                  "Web interface only. The backend stays unchanged.",
+                  "I pacchetti web aggiornano la vetrina. Usa Applicazione completa per aggiornare anche il server.",
+                  "Web packages update the storefront. Use Full application to update the server too.",
                 )}
           </p>
           <p>{extensions ? info.extensionNotes : info.notes}</p>
@@ -166,6 +178,19 @@ export default function Updates({ extensions = false }) {
                 {!extensions && info.runtime && <section>
                   <h2>{t("Applicazione completa","Full application")} · v{info.runtime.active}</h2>
                   <p>{info.runtime.pending?t("In coda","Queued"):info.runtime.result}</p>
+                  {info.runtime.online&&<>
+                    <label>{t("Codice di accesso facoltativo","Optional access code")}
+                      <input autoComplete="off" type="password" value={access} onChange={e=>{setAccess(e.target.value.trim());show(null)}}/>
+                    </label>
+                    <button type="button" disabled={info.runtime.pending} onClick={search}>{t("Cerca aggiornamenti","Check for updates")}</button>
+                    {offer&&<p><a href={offer} target="_blank" rel="noopener noreferrer">{t("Altre edizioni ufficiali","Other official editions")}</a></p>}
+                    {choices?.map(item=><article key={item.digest}>
+                      <h3>{item.edition} · v{item.sequence}</h3>
+                      <p>{item.notes} · {Math.ceil(item.bytes/1048576)} MiB</p>
+                      <p>{t("Inserisci sotto la credenziale, il secondo fattore se attivo e una nuova frase di backup. Il negozio si riavvierà.","Enter credentials, any second factor and a new backup passphrase below. The shop will restart.")}</p>
+                      <button disabled={!ready||info.runtime.pending} onClick={()=>apply("download",item)}>{t("Scarica, verifica e installa","Download, verify and install")}</button>
+                    </article>)}
+                  </>}
                   {info.runtime.next && <><p>v{info.runtime.next.sequence} · {info.runtime.next.notes}</p>
                     <button disabled={!ready||info.runtime.pending} onClick={()=>apply("runtime")}>{t("Aggiorna applicazione","Update application")}</button></>}
                 </section>}

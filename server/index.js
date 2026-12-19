@@ -93,6 +93,8 @@ if(process.env.BC_RUNTIME_SEQUENCE && process.env.BC_RUNTIME_ROOT){
   if(!process.connected)throw Error("Runtime must be started by its supervisor");
   process.once("disconnect",()=>process.exit(1));
 }
+const trial=process.env.BC_TRIAL==="1"&&!!process.connected;
+if(trial)app.use((req,res,next)=>req.method==="GET"&&["/api/health","/admin"].includes(req.path)?next():res.sendStatus(503));
 const TEST_MODE = process.env.NODE_ENV === "test";
 const PREVIEW_MODE = ["1", "true", "yes"].includes(String(process.env.PREVIEW_MODE || "").toLowerCase());
 
@@ -274,7 +276,14 @@ app.use(makeCors(CORS_ORIGIN));
 app.use(sessions(SESSION_SECRET));
 const security=adminSecurity(db,{pin:ADMIN_PIN,secret:SESSION_SECRET,shop:()=>String(Settings.getAll().storeName||"Admin")});
 app.use(security.guard);
-if(!PREVIEW_MODE)mountEdition({app,db,security,requireAdmin,Orders,testing:TEST_MODE,pricing:()=>Pricing.snapshot()});
+if(!PREVIEW_MODE)mountEdition({app,db,security,requireAdmin,Orders,testing:TEST_MODE||trial,pricing:()=>Pricing.snapshot(),
+ provider:PAYMENT_PROVIDER,invoice:amount=>createInvoiceSats({amount,memo:"Digital product"}),status:args=>invoiceStatus(args),
+ notice:async(o,ch)=>{
+  if(ch==="ntfy")return sendNtfy({key:"paid:"+o.id,title:"Digital order",tags:"bitcoin",body:["Payment received"]});
+  await sendOrderStatusEmail(o,"PAID");
+  return !!db.prepare("SELECT 1 FROM order_status_emails WHERE orderId=? AND status='PAID' AND state='sent'").get(o.id);
+ }
+});
 const parseJson = limit => express.json({
   limit,
   verify: (req, res, buf) => {
@@ -1023,7 +1032,7 @@ export function orderMessage(order, rawStatus) {
 }
 
 // A database trigger records the job even if the process stops before this wake-up.
-const dmSecret = !TEST_MODE && !PREVIEW_MODE && getShopKeys()?.seckeyBytes;
+const dmSecret = !trial && !TEST_MODE && !PREVIEW_MODE && getShopKeys()?.seckeyBytes;
 let running=false;
 async function dmOrderUpdate(){
   if (!dmSecret || running) return;
@@ -3371,7 +3380,7 @@ if (!TEST_MODE || PREVIEW_MODE) {
 // Marks orders PAID even if buyers close their browser, and notifies ntfy.
 // Also DMs buyer (if Nostr contact present).
 // ---------------------------------------------------------------------
-if (!TEST_MODE && !PREVIEW_MODE) (function startPaymentUpdatesWatcher() {
+if (!TEST_MODE && !PREVIEW_MODE && !trial) (function startPaymentUpdatesWatcher() {
   if (PAYMENT_PROVIDER === "blink" && !BLINK_API_KEY) {
     console.warn("[PaymentWatcher] Skipped: BLINK_API_KEY missing while PAYMENT_PROVIDER=blink");
     return;
@@ -3393,7 +3402,7 @@ if (!TEST_MODE && !PREVIEW_MODE) (function startPaymentUpdatesWatcher() {
 // Reconcile pending payments without discarding history.
 // The buyer may close the browser before payment confirmation.
 // ---------------------------------------------------------------------
-if (!TEST_MODE && !PREVIEW_MODE) (function startPendingInvoiceSweeper() {
+if (!TEST_MODE && !PREVIEW_MODE && !trial) (function startPendingInvoiceSweeper() {
   let lateCursor=0;
   async function sweepPendingInvoices() {
     try {
