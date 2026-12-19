@@ -11,7 +11,7 @@ export default function Orders() {
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState(null);
   const [shippingInputs, setShippingInputs] = useState({});
-  const studio = import.meta.env.VITE_PREVIEW_MODE === "true";
+  const studio = import.meta.env.VITE_PREVIEW_MODE === "true" && import.meta.env.VITE_LOCAL_STUDIO!=="true";
   const pendingShipment = order => ["PAID","PREPARATION","PAYMENT_REVIEW"].includes(order.status);
   const visible = orders.filter(o => filter==="all" || (filter==="todo" ? pendingShipment(o) : o.status===filter));
   const LABEL = useMemo(() => ({
@@ -96,6 +96,7 @@ export default function Orders() {
           {Object.entries(LABEL).map(([id,name])=><option key={id} value={id}>{name}</option>)}
         </select>
       </div>
+      {import.meta.env.VITE_LOCAL_STUDIO==="true" && <p>{t("Studio · Ordini simulati, nessun invio esterno","Studio · Simulated orders, local delivery only")}</p>}
       {studio && <p>{t("Studio locale · Ordini in sola lettura","Local Studio · Read-only orders")}</p>}
       {err && <div role="alert">
         {t("Non riesco a caricare gli ordini.","Could not load orders.")}

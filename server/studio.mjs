@@ -23,7 +23,7 @@ const dir = join(realpathSync(homedir()), "Library", "Application Support", "Ban
 const file = join(dir, "shop-studio.sqlite");
 const pin = String(randomInt(10000000, 100000000));
 Object.assign(process.env, {
-  NODE_ENV: "test", STUDIO_PRICING:"true", PREVIEW_MODE: "false", VITE_PREVIEW_MODE: "true",
+  NODE_ENV: "test", STUDIO_PRICING:"true", PREVIEW_MODE: "false", VITE_PREVIEW_MODE: "true", VITE_LOCAL_STUDIO:"true",
   DB_FILE: file, DOTENV_CONFIG_PATH: "/dev/null", ADMIN_LANG: "it",
   ADMIN_PIN: pin, SESSION_SECRET: randomBytes(32).toString("hex"),
   CORS_ORIGIN: origin, ENABLE_WEBHOOKS: "false", SMTP_ENABLED: "false",
@@ -66,7 +66,7 @@ assert(stat(material)?.isFile() && stat(material).nlink===1 && !(stat(material).
 process.env.ADMIN_TOTP_KEY=readFileSync(material,"utf8");
 assert(/^[a-f0-9]{64}$/.test(process.env.ADMIN_TOTP_KEY));
 
-const { Products, Settings, Zoom } = await import("./db.js");
+const { Products, Settings, Zoom, db, Orders } = await import("./db.js");
 if (!existing) {
   const { default: sharp } = await import("sharp");
   const samples = [
@@ -120,6 +120,9 @@ const { app } = await import("./index.js");
 const {requireAdmin} = await import("./middleware.js");
 let relayCheck;
 app.locals.studioRelay = true;
+const {studioOrders}=await import("./studio-orders.js");
+app.locals.studioOrders=studioOrders(db,Orders);
+app.get("/api/admin/studio-outbox",requireAdmin,(_req,res)=>res.set("Cache-Control","no-store").json(db.prepare("SELECT * FROM studio_outbox").all()));
 app.post("/api/admin/studio-relay",requireAdmin,async (_req,res)=>{
   if(relayCheck) return res.sendStatus(429);
   try {
@@ -160,7 +163,7 @@ handler = (req, res) => {
   if (!path.startsWith("/api/")) return read ? dev.middlewares(req, res) : reject();
   const json = data => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(data));
   if (read && path === "/api/public-settings") {
-    return json({ ...Settings.getPublic(), studioLocal: true, nostrShopPubkey: "", nostrCommentsEnabled: false,
+    return json({ ...Settings.getPublic(), studioLocal: true, studioPayments:app.locals.studioPayments?.() || {mode:"bitcoin"}, nostrShopPubkey: "", nostrCommentsEnabled: false,
       nostrCommentsReadOnly: true });
   }
   if (read && path === "/api/public/nostr-testimonials") {
@@ -168,6 +171,9 @@ handler = (req, res) => {
     return json({ testimonials: studioTestimonials(Settings.getAll().nostrTestimonials).testimonials });
   }
   if (read && path === "/api/public/preview-comments-settings") return json({ enabled: false });
+  if ((req.method==="GET" && ["/api/orders/mine","/api/admin/studio-outbox"].includes(path)) ||
+      (req.method==="POST" && (["/api/studio/order","/api/checkout/shipping-quote"].includes(path) ||
+        /^\/api\/admin\/orders\/[a-zA-Z0-9_-]+\/status$/.test(path)))) return app(req,res);
   if (!routes.get(req.method)?.test(path)) return reject();
   for (const key of Object.keys(req.headers)) {
     if (key.startsWith("x-forwarded-")) delete req.headers[key];

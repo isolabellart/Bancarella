@@ -16,6 +16,7 @@ import { computeShippingQuote } from "../utils/shipping.js";
 
 const PREVIEW_MODE = import.meta.env.VITE_PREVIEW_MODE === "true";
 
+const studio=PREVIEW_MODE && import.meta.env.VITE_LOCAL_STUDIO==="true";
 const ACTIVE_PAYMENT_KEY = "lightning-shop-active-payment";
 
 function saveActivePayment(inv) {
@@ -54,6 +55,9 @@ export default function Checkout() {
     notes: ""
   });
   const [paymentMethod, setPaymentMethod] = useState("lightning");
+  const mode=studio ? remoteSettings?.studioPayments?.mode || "bitcoin" : "bitcoin";
+  useEffect(()=>{setPaymentMethod(mode==="fiat"?"fiat":"lightning")},[mode]);
+  const attempt=useRef({});
   const [shippingReview,setShippingReview]=useState(null);
   const shippingKey=JSON.stringify([form.country,items.map(i=>[i.product.id,i.qty])]);
   useEffect(()=>setShippingReview(null),[shippingKey]);
@@ -146,7 +150,7 @@ export default function Checkout() {
   }, [items, form.country, remoteSettings]);
 
   const [serverShipping,setServerShipping]=useState(null);
-  const automaticShipping=!!remoteSettings?.shippingAutomatic&&!PREVIEW_MODE;
+  const automaticShipping=!!remoteSettings?.shippingAutomatic&&(!PREVIEW_MODE||studio);
   const [quoteRetry,setQuoteRetry]=useState(0);
   useEffect(()=>{
     if(!automaticShipping||!form.country||!items.length||inv)return;
@@ -334,12 +338,12 @@ export default function Checkout() {
           <p>{tx("PREVIEW — SIMULATION ONLY", "ANTEPRIMA — SOLO SIMULAZIONE")}</p>
           <h1>{tx("Test payment completed", "Pagamento di prova completato")}</h1>
           <p>{formatSats(previewReceipt.total)} sats</p>
-          <p>{previewReceipt.method === "onchain" ? "Bitcoin" : "Lightning"}</p>
-          <p>{tx("No money transferred. No order created.", "Nessun trasferimento di denaro. Nessun ordine creato.")}</p>
+          <p>{previewReceipt.method === "fiat" ? "Fiat · Studio" : previewReceipt.method === "onchain" ? "Bitcoin" : "Lightning"}</p>
+          <p>{studio ? tx("Saved locally · ","Salvato in locale · ")+previewReceipt.orderId : tx("No money transferred. No order created.", "Nessun trasferimento di denaro. Nessun ordine creato.")}</p>
           <button
             type="button"
             className="button-dark full-button"
-            onClick={() => nav("/paid/demo")}>
+            onClick={() => nav("/paid/"+(previewReceipt.orderId || "demo"))}>
             {tx("Track your test order", "Segui il tuo ordine di prova")}
           </button>
         </div>
@@ -412,7 +416,7 @@ export default function Checkout() {
     }
 
     if (pricing.changes.length || shippingPending || quoteWaiting) return;
-    if (PREVIEW_MODE) {
+    if (PREVIEW_MODE && !studio) {
       setPreviewReceipt({ total, method: paymentMethod });
       clear();
       return;
@@ -426,6 +430,16 @@ export default function Checkout() {
       paymentMethod,expectedShippingSats:shippingSatsDisplay
     };
     try {
+      if(studio){
+        const body={...payload,expectedTotal:total};
+        const fingerprint=JSON.stringify(body);
+        if(attempt.current.fingerprint!==fingerprint) attempt.current={fingerprint,key:crypto.randomUUID()};
+        const {data}=await api.post("/studio/order",body,{headers:{"Idempotency-Key":attempt.current.key}});
+        if(!data.orderId) throw Error("Studio");
+        setPreviewReceipt(data);
+        clear();
+        return;
+      }
       const r = await api.post("/checkout/create-invoice", payload);
       const pm = r.data?.paymentMethod || paymentMethod;
       const nextInv = { ...r.data, paymentMethod: pm, provider };
@@ -643,6 +657,8 @@ export default function Checkout() {
             </div>
           </div>
           <div className="checkout-methods">
+            {mode!=="bitcoin" && <button type="button" className={"checkout-method "+(paymentMethod==="fiat"?"active":"")} aria-pressed={paymentMethod==="fiat"} onClick={()=>changePaymentMethod("fiat")}>Fiat · Studio</button>}
+            {mode!=="fiat" && <>
             <button
               type="button"
               className={`checkout-method ${paymentMethod === "lightning" ? "active" : ""}`} aria-pressed={paymentMethod === "lightning"}
@@ -654,7 +670,7 @@ export default function Checkout() {
                   <small>{tx("Fast Bitcoin payment", "Pagamento rapido in Bitcoin")}</small>
                 </span>
                 <span className="checkout-radio" aria-hidden="true"/>
-            </button>
+            </button></>}
             <button
               type="button"
               className={`checkout-method ${paymentMethod === "onchain" ? "active" : ""}`} aria-pressed={paymentMethod === "onchain"}

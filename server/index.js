@@ -2093,6 +2093,7 @@ app.post("/api/admin/orders/:id/status", requireAdmin, async (req, res) => {
         (before < 0 && paidStates.indexOf(status) > 0)) {
       return res.status(409).json({ error: "Invalid payment transition" });
     }
+    if (app.locals.studioOrders) return res.json(orderView(app.locals.studioOrders.advance(id,status,{courier,tracking})));
     if (!["lightning","onchain"].includes(existing.paymentMethod) || db.prepare("SELECT 1 FROM digital_purchases WHERE orderId=?").get(id))return res.sendStatus(409);
     const updated = Orders.setStatus(id, status, { courier, tracking });
     if (updated?.status === "PAYMENT_REVIEW") return res.status(409).json({error:"Reconciliation required"});
@@ -2280,14 +2281,28 @@ app.post("/api/checkout/shipping-quote",async(req,res)=>{
     return res.json({shippingSats:result.amount});
   }catch(e){return res.status(e.message==="PRICE_UNAVAILABLE"?409:400).json({error:e.message==="PRICE_UNAVAILABLE"?"PRICE_UNAVAILABLE":"Shipping unavailable"});}
 });
-app.post("/api/checkout/create-invoice", async (req, res) => {
+app.post("/api/checkout/create-invoice", checkoutInvoice);
+if(TEST_MODE && process.env.STUDIO_PRICING==="true") app.post("/api/studio/order",checkoutInvoice);
+async function checkoutInvoice(req,res) {
   try {
     const { items } = req.body || {};
     const rawCustomer = req.body?.customer || {};
-    const paymentMethod = String(req.body?.paymentMethod || "lightning").toLowerCase() === "onchain"
+    const studio=app.locals.studioOrders;
+    if (req.path==="/api/studio/order" && !studio) return res.sendStatus(403);
+    const receipt=o=>res.set("Cache-Control","no-store").json({orderId:o.id,total:o.totalSats,method:o.paymentMethod,status:o.status});
+    let key;
+    if(studio){
+      key=studio.request(req);
+      const prior=studio.lookup(key);
+      if (prior) return receipt(prior);
+      const mode=app.locals.studioPayments?.().mode || "bitcoin";
+      if(!["lightning","onchain","fiat"].includes(req.body.paymentMethod) ||
+         (req.body.paymentMethod==="fiat" ? mode==="bitcoin":mode==="fiat")) return res.sendStatus(403);
+    }
+    const paymentMethod = studio ? req.body.paymentMethod : String(req.body?.paymentMethod || "lightning").toLowerCase() === "onchain"
       ? "onchain"
       : "lightning";
-    if (paymentMethod === "onchain") {
+    if (!studio && paymentMethod === "onchain") {
       if (!ONCHAIN_ENABLED) {
         return res.status(400).json({ error: "On-chain payments are disabled" });
       }
@@ -2374,6 +2389,11 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
       return res.status(400).json({ error: `Minimum on-chain amount is ${ONCHAIN_MIN_SATS} sats` });
     }
 
+    if(studio){
+      if(req.body.expectedTotal!==total) return res.status(409).json({error:"PRICE_CHANGED"});
+      return receipt(studio.pay(key,{...sanitizedCustomer,clientId:req.session.cid,items:loaded,
+        subtotalSats:subtotal,shippingSats:shipping,totalSats:total,paymentMethod}));
+    }
     // Provider-specific wallet resolution (Lightning side)
     const walletId = await (async () => {
       // On-chain via BTCPay does not need a lightning walletId
@@ -2563,6 +2583,7 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
       invoiceId: inv?.invoiceId || ""
     });
   } catch (e) {
+    if(e.message==="REQUEST_CONFLICT") return res.sendStatus(409);
     if(e.message==="SHIPPING_CHANGED")return res.status(409).json({error:e.message,shippingSats:e.shippingSats});
     if (["PRICE_CHANGED","PRICE_UNAVAILABLE","STOCK_RESERVED"].includes(e.message)) {
       return res.status(409).json({error:e.message});
@@ -2570,7 +2591,7 @@ app.post("/api/checkout/create-invoice", async (req, res) => {
     console.error("create-invoice error:", e?.message || e);
     res.status(400).json({ error: String(e?.message || e) });
   }
-});
+}
 
 // ---------------------------------------------------------------------
 // About page: create a simple zap invoice
