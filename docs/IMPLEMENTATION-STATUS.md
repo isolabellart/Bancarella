@@ -1,3 +1,14 @@
+# RC 6 · 19 dicembre 2026 · laboratorio
+PR 40, integration/rc6-20261219, da e7d9451 (tree 2e422bcbe68e03450c50a9ff3406b2fd9bd22c85). Conservare il bundle iniziale SHA256 64bf6f0485b482be35601a60524521eab64637bf46beae25553182886a158d79. Questa integrazione sostituisce le proposte sovrapposte per il collaudo. Nessun merge separato.
+
+* Checkout Studio persistente con stock, ricevute, notifiche intercettate e riavvio. L'ordine va cercato nello stesso profilo v6. La demo statica resta senza scritture.
+* Linux isolato, Node 24. Prove client 100 e server 224 nella fase di integrazione. Browser separati acquirente e Admin, carrello mobile, password, campioni statistici. Per i cambi successivi consultare la CI del commit effettivo.
+* server/runtime-drill.mjs copre interruzione e conservazione delle vendite. server/runtime-e2e.mjs usa processi e file reali di prova. Attivazione dopo backup e ritorno alla versione precedente con HTML difettoso riusciti con Node. PM2 richiede socket locali, negati in questo ambiente. Controllare il job Linux. Nessuna chiave ufficiale e nessun aggiornamento remoto automatico.
+* Ripristino da archivio cifrato di circa 101 MB con quarantena e riconciliazione. Nessun dato o servizio reale. Le testimonianze Nostr pubbliche selezionate e firmate sono disponibili anche nell'HTML iniziale entro il limite di attesa. Nessuna garanzia di indicizzazione.
+* npm audit senza segnalazioni al controllo. node-domexception resta transitiva. Conservare i lockfile e riesaminare prima della distribuzione. Verifiche esterne, gestione delle chiavi, licenze e approvazione del titolare ancora richieste.
+
+## Registro storico fino alla 5.0
+
 # Bancarella · engineering log / registro tecnico
 
 2026-12-18 · feature/recovery-admin-v5 · draft only.

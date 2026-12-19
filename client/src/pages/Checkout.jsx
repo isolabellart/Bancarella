@@ -798,10 +798,10 @@ export default function Checkout() {
             {tx("Shipping is not available for", "Spedizione non disponibile per")} {countryLabel}. {tx("Choose a different country or contact us.", "Scegli un altro paese o contattaci.")}
           </div>
         )}
-        {fiatLabel && options.display!=="sats" && <p>{tx("Converted total","Totale convertito")} · {fiatLabel}</p>}
+        {fiatLabel && options.display==="both" && <p>{tx("Converted total","Totale convertito")} · {fiatLabel}</p>}
         <div className="checkout-total-row checkout-grand-total">
           <div className="font-semibold">{tx("Total", "Totale")}</div>
-          <div className="font-semibold">{formatSats(total)} sats</div>
+          <div className="font-semibold">{fiatLabel && options.display==="fiat" ? fiatLabel : formatSats(total)+" sats"}</div>
         </div>
 
         {inv && (

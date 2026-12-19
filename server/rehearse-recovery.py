@@ -83,10 +83,18 @@ with tempfile.TemporaryDirectory() as folder:
  tell(c,'TOTP',totp(otp));done(c)
  node('const {db,Products}=await import("./db.js");if(!Products.all)throw Error();db.close()',env2,dest)
  print('offline reconciliation OK',round(time.monotonic()-start,2),'s')
+ c=cli('replace-password',config)
+ tell(c,'Type OFFLINE after stopping all writers','OFFLINE')
+ tell(c,'New pre-change backup passphrase',password);tell(c,'Repeat',password)
+ tell(c,'Fresh TOTP',totp(otp));new=secrets.token_urlsafe(24)
+ tell(c,'New Admin password',new);tell(c,'Repeat',new);done(c)
+ with sqlite3.connect(dbfile.as_uri()+'?mode=ro',uri=True) as db:
+  assert db.execute('select length(encoded) from admin_password').fetchone()==(97,)
+  assert db.execute("select cipher is not null from admin_state").fetchone()==(1,)
  c=cli('replace-factor',config);tell(c,'Type OFFLINE after stopping all writers','OFFLINE');tell(c,'New pre-change backup passphrase',password);tell(c,'Repeat',password)
  c.expect_exact('codes privately.');c.expect(r'\r?\n([A-Z2-7]{16,}) ');fresh=c.match.group(1)
  assert otp!=fresh
  tell(c,'New TOTP',totp(fresh));tell(c,'Type SAVED to replace the factor and revoke sessions','SAVED');done(c)
- assert len(list((home/'.bancarella-recovery').glob('before-*.bcbak')))==2
+ assert len(list((home/'.bancarella-recovery').glob('before-*.bcbak')))==3
  assert proof(dbfile)==before
- print('emergency replacement OK + 2 verified backups')
+ print('emergency replacement OK + 3 verified backups')

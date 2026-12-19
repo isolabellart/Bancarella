@@ -10,7 +10,7 @@ import {trustRoots} from "./signed-release.js";
 import {probeRelease} from "./release-health.js";
 const {BC_RUNTIME_ROOT:root,DB_FILE:file,DOTENV_CONFIG_PATH:config,PORT}=process.env;
 if(!process.getuid()||![root,file,config].every(p=>p&&isAbsolute(p)&&realpathSync(p)===p)||
-   [file,config].some(p=>p.startsWith(root+"/"))||trustRoots().length<2||!Number.isInteger(Number(PORT))) throw Error("Missing isolated runtime configuration");
+   [file,config].some(p=>p.startsWith(root+"/"))||trustRoots().length<2||!Number.isInteger(Number(PORT))||Number(PORT)<1024||Number(PORT)>65535) throw Error("Missing isolated runtime configuration");
 const db=new Database(file,{readonly:true,fileMustExist:true});
 const control=runtime(root,db,trustRoots());
 let child,closing=false;
@@ -25,14 +25,17 @@ async function stop(){
 function start(sequence){
   const cwd=realpathSync(join(root,"current"));
   if(child||closing||cwd!==join(root,"v"+sequence))throw Error("Unexpected active directory");
-  child=spawn(process.execPath,["server/index.js"],{cwd,env:{...process.env,NODE_ENV:"production",BC_RUNTIME_SEQUENCE:String(sequence)},stdio:"inherit"});
+  child=spawn(process.execPath,["server/index.js"],{cwd,env:{...process.env,NODE_ENV:"production",HOST:"127.0.0.1",BC_RUNTIME_SEQUENCE:String(sequence)},stdio:["ignore","inherit","inherit","ipc"]});
 }
 async function health(sequence){
   for(let i=0;i<30;i++){
     if(!child||child.exitCode!==null||child.signalCode)return false;
     try{
       const data=await (await fetch("http://127.0.0.1:"+Number(PORT)+"/api/health",{redirect:"error",signal:AbortSignal.timeout(1000)})).json();
-      if(data.runtime===String(sequence)&&await probeRelease({id:"runtime"},Number(PORT)))return true;
+      if(data.runtime===String(sequence)&&await probeRelease({id:"runtime"},Number(PORT))){
+        const page=await fetch("http://127.0.0.1:"+Number(PORT)+"/admin",{redirect:"error",signal:AbortSignal.timeout(2000)});
+        if(page.ok&&(await page.text()).includes('id="root"'))return true;
+      }
     }catch{}
     await wait(400);
   }

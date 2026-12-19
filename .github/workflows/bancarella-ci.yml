@@ -61,6 +61,17 @@ jobs:
             DOTENV_CONFIG_PATH="$test_dir/test.env" \
             npm test -- --run --no-file-parallelism
 
+      - name: Rehearse a signed application switch and failed frontend rollback under PM2
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-fund --no-audit --prefix .github/runtime-lab
+          npm ci --ignore-scripts --include=optional --include=dev --no-fund --no-audit --prefix client
+          npm run build --prefix client
+          node server/runtime-drill.mjs
+          PATH="$GITHUB_WORKSPACE/.github/runtime-lab/node_modules/.bin:$PATH" node server/runtime-e2e.mjs --pm2
+
   studio:
     runs-on: macos-15
     timeout-minutes: 15

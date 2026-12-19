@@ -13,3 +13,6 @@ node server/studio.mjs
 ```
 
 Use a clean checkout and Node 24. This creates a separate synthetic Studio profile. Open the loopback Admin with the printed PIN and stop with Ctrl-C. Keep previous profiles intact. Test second-factor recovery separately. Never share credentials or backups. Release approval requires reconciliation, provider checks and signing review.
+
+## Static storefront / Vetrina statica
+Only in an isolated Free checkout with both sets of dependencies installed, a free port 8080 and a fresh private output directory, run `node client/static-preview.mjs /absolute/path/to/output`. Serve only its Bancarella subdirectory at /Bancarella/ after approval. Test hash navigation, theme, product, cart and checkout. No Admin or persistent order processing in the static site. Back up the previous static directory before any future publication. Never point the demo at a live API.

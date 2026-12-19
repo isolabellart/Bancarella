@@ -16,13 +16,14 @@ fs.mkdirSync(root,{mode:0o700});
 const pairs=[generateKeyPairSync("ed25519"),generateKeyPairSync("ed25519")];
 const keys=pairs.map(p=>p.publicKey.export({format:"pem",type:"spki"}));
 const write=(name,data)=>fs.writeFileSync(join(root,name),JSON.stringify(data),{flag:"wx"});
-for(const sequence of [1,2]){
+for(const sequence of [1,2,3]){
  const dir=join(root,"v"+sequence);
  const copy=name=>fs.cpSync(join(source,name),join(dir,name),{recursive:true,verbatimSymlinks:true});
  for(const name of ["client/src","client/package.json","client/dist","client/package-lock.json","server/node_modules","server/package.json","server/package-lock.json"])copy(name);
  for(const item of fs.readdirSync(import.meta.dirname))if(/\.(?:m?js|json)$/.test(item)&&!item.startsWith("package")&&item!=="update-keys.json")copy("server/"+item);
  for(const folder of ["onchain","plus","master"])if(fs.existsSync(join(source,"server",folder)))copy("server/"+folder);
  write("v"+sequence+"/server/update-keys.json",keys);
+ if(sequence===3)fs.writeFileSync(join(dir,"client/dist/index.html"),"<body>synthetic health failure</body>");
  fs.appendFileSync(join(dir,"server/index.js"),"\n// synthetic revision "+sequence+"\n");
  fs.appendFileSync(join(dir,"client/dist/index.html"),"<!-- revision "+sequence+" -->");
  const signed=JSON.stringify({id:"runtime",format:1,api:1,migration:"none",schema:1,edition,sequence,channel:"stable",notes:"test",issued:Date.now(),expires:Date.now()+300000,os:process.platform,arch:process.arch,node:process.versions.node.split('.')[0],digest:inventory(dir)});
@@ -37,17 +38,19 @@ new Database(env.DB_FILE).close();
 const guard=join(tmp,"local.cjs");
 fs.writeFileSync(guard,`const net=require('node:net'); const original=net.Socket.prototype.connect;
 net.Socket.prototype.connect=function(...args){const p=Array.isArray(args[0])?args[0][0]:args[0];
-if((p?.host||args[1])!=="127.0.0.1")throw Error("Off-machine request refused");return original.apply(this,args)};`);
-const child=spawn(process.execPath,[join(root,"v1/server/runtime-supervisor.mjs")],{env:{...env,PATH:process.env.PATH,HOME:tmp,NODE_OPTIONS:"--require="+guard,DOTENV_CONFIG_PATH:config,BC_RUNTIME_ROOT:root},cwd:tmp,stdio:"inherit"});
+if(!String(p?.path||p).startsWith(__dirname+"/pm2/")&&(p?.host||args[1])!=="127.0.0.1")throw Error("Off-machine request refused");return original.apply(this,args)};`);
+const pm2=process.argv.includes("--pm2");
+const entry=join(root,"v1/server/runtime-supervisor.mjs");
+const child=spawn(pm2?"pm2-runtime":process.execPath,pm2?["start",entry,"--name","bc-lab","--no-autorestart"]:[entry],{env:{...env,PM2_HOME:join(tmp,"pm2"),PM2_DISCRETE_MODE:"true",PATH:process.env.PATH,HOME:tmp,NODE_OPTIONS:"--require="+guard,DOTENV_CONFIG_PATH:config,BC_RUNTIME_ROOT:root},cwd:tmp,stdio:"inherit"});
 const done=once(child,"exit");
 let cookie="",csrf="";
 const url="http://127.0.0.1:"+env.PORT;
-async function waitFor(n){
+async function waitFor(n,expected){
  for(let i=0;i<100;i++){
   assert.equal(child.exitCode,null);
   try{
    const status=JSON.parse(fs.readFileSync(join(root,"state.json")));
-   if(status.active===n&&(await (await fetch(url+"/api/health")).json()).runtime===String(n)&&
+   if((!expected||status.result===expected)&&status.active===n&&(await (await fetch(url+"/api/health")).json()).runtime===String(n)&&
     (await (await fetch(url+"/admin")).text()).includes("revision "+n))return;
   }catch{}
   await delay(250);
@@ -71,6 +74,16 @@ try{
  await waitFor(2);
  assert.equal(fs.readdirSync(join(tmp,".bancarella-recovery")).filter(x=>x.endsWith(".bcbak")).length,1);
  console.log("Admin HTTP → verified encrypted backup → supervisor → revision 2 backend + frontend OK");
+ fs.writeFileSync(join(root,"latest.json"),JSON.stringify({sequence:3}));
+ cookie="";csrf="";
+ await call("login",{pin});
+ csrf=(await call("security")).csrf;
+ const update=(await call("updates")).runtime;
+ assert.equal(update.next.sequence,3);
+ assert((await call("updates/apply",{operation:"runtime",pin,password:random(),...update.next})).queued);
+ await waitFor(2,"rollback");
+ assert.equal(fs.readdirSync(join(tmp,".bancarella-recovery")).filter(x=>x.endsWith(".bcbak")).length,2);
+ console.log("Deliberately incomplete frontend refused. Signed revision 2 restored.");
 }finally{
  child.kill("SIGTERM");await done;
  fs.rmSync(tmp,{recursive:true,force:true});

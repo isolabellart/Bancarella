@@ -124,6 +124,7 @@ recoveryRoutes(app, db, security, {
   studio: true,
   root: join(work, "backups"),
 });
+app.use("/bancarella",express.static(join(dist,"bancarella"),{index:false}));
 app.use("/assets", express.static(join(dist, "assets"), { index: false }));
 app.get(/^\/admin(?:\/.*)?$/, (_req, res) => res.type("html").send(html));
 app.listen(8080, "127.0.0.1", () =>

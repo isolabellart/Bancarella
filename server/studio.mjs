@@ -1,4 +1,4 @@
-// Local development only. No production environment, checkout, notifications or relay access.
+// Loopback only. Synthetic checkout, no external deliveries or relay access.
 import { studioTestimonials } from "../client/src/nostr/studioTestimonials.js";
 import {CONTINENT_GROUPS} from "../client/src/constants/continents.js";
 import assert from "node:assert/strict";

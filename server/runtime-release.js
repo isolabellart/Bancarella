@@ -29,11 +29,14 @@ export function inventory(root){
   }
   visit(root);return h.digest('hex');
 }
+function syncDir(root){
+  const fd=fs.openSync(root,"r");try{fs.fsyncSync(fd)}finally{fs.closeSync(fd)}
+}
 function atomic(root,name,value){
   const tmp=join(root,randomUUID());
   fs.writeFileSync(tmp,JSON.stringify(value),{flag:'wx',mode:0o600,flush:true});
   fs.renameSync(tmp,join(root,name));
-  const fd=fs.openSync(root,"r");try{fs.fsyncSync(fd)}finally{fs.closeSync(fd)}
+  syncDir(root);
 }
 export function runtime(root,db,keys){
   check(fs.realpathSync(root)===root && !(fs.statSync(root).mode&63) && fs.statSync(root).uid===process.getuid());
@@ -52,6 +55,8 @@ export function runtime(root,db,keys){
     return verify(n);
   }
   function ready(){
+    const space=fs.statfsSync(root,{bigint:true});
+    check(space.bavail*space.bsize>=16777216n);
     check(!db.prepare("SELECT hold FROM recovery_state WHERE id=1").pluck().get() &&
       db.prepare("SELECT edition FROM shop_edition WHERE id=1").pluck().get()===edition &&
       !db.prepare("SELECT 1 FROM orders WHERE status IN ('PENDING','PAYMENT_REVIEW')").get() &&
@@ -69,12 +74,12 @@ export function runtime(root,db,keys){
     ready();await backup();ready();check(candidate().digest===m.digest);
     const tmp=join(root,randomUUID());
     fs.writeFileSync(tmp,JSON.stringify({sequence:m.sequence,digest:m.digest,at:Date.now()}),{flag:'wx',mode:0o600,flush:true});
-    try{fs.linkSync(tmp,queue)}finally{fs.unlinkSync(tmp)}
+    try{fs.linkSync(tmp,queue);syncDir(root)}finally{fs.unlinkSync(tmp)}
     return {ok:true,queued:true};
   }
   function select(n){
     const tmp=join(root,randomUUID());
-    fs.symlinkSync('v'+n,tmp);fs.renameSync(tmp,link);
+    fs.symlinkSync('v'+n,tmp);fs.renameSync(tmp,link);syncDir(root);
   }
   // One supervisor only. stop() must wait for all writers. Never move or restore the shared DB.
   async function run({stop,start,health}){

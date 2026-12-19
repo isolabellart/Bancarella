@@ -86,14 +86,14 @@ async function run() {
     );
     return;
   }
-  ensure(["inspect", "reconcile", "replace-factor"].includes(action));
+  ensure(["inspect", "reconcile", "replace-factor","replace-password"].includes(action));
   const config = resolve(file);
   await owner(config);
   const e = safeConfig(await readFile(config));
   ensure(e.DB_FILE && e.SESSION_SECRET?.length >= 32);
   const target = resolve(import.meta.dirname, e.DB_FILE);
   await owner(target);
-  if (action !== "replace-factor") {
+  if (action === "inspect" || action === "reconcile") {
     ensure(
       dirname(dirname(config)) === root &&
         target === join(dirname(config), "shop.db"),
@@ -149,7 +149,7 @@ async function run() {
           "After wallet, invoice, stock, XPUB gap, provider and DNS review type RECONCILED",
         )) === "RECONCILED",
       );
-    } else ensure(factor.cipher);
+    } else if(action==="replace-factor")ensure(factor.cipher);
     // Operator-only changes are preceded by a verified, independently encrypted snapshot.
     process.env.DOTENV_CONFIG_PATH = config;
     Object.assign(process.env, e);
@@ -188,6 +188,24 @@ async function run() {
       console.log(
         "Quarantine lifted. No service started. Historical notifications remain suspended.",
       );
+    } else if(action==="replace-password"){
+      let step;
+      if(factor.cipher){
+        const last=db.prepare("SELECT last FROM admin_state WHERE id=1").pluck().get();
+        step=checkTotp(box.open(factor.cipher),await prompt("Fresh TOTP"),last);
+        ensure(step!==null);
+      }
+      const password=await prompt("New Admin password");
+      ensure(password===password.trim()&&password===(await prompt("Repeat")));
+      const encoded=await makePinHash(password);
+      db.transaction(()=>{
+        db.exec("CREATE TABLE IF NOT EXISTS admin_password(id INTEGER PRIMARY KEY CHECK(id=1),encoded TEXT NOT NULL)");
+        db.prepare("INSERT OR REPLACE INTO admin_password VALUES(1,?)").run(encoded);
+        if(factor.cipher)db.prepare("UPDATE admin_state SET last=? WHERE id=1").run(step);
+        db.exec("DELETE FROM admin_sessions");
+        audit(db,"local-password-change");
+      }).immediate();
+      console.log("First factor replaced. Sessions revoked. MFA preserved.");
     } else {
       const fresh = enrollment("Admin");
       console.log(

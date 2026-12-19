@@ -89,6 +89,10 @@ const app = express();
 
 // Disable ETag generation to avoid 304s on status endpoints (we rely on fresh payloads)
 app.set("etag", false);
+if(process.env.BC_RUNTIME_SEQUENCE && process.env.BC_RUNTIME_ROOT){
+  if(!process.connected)throw Error("Runtime must be started by its supervisor");
+  process.once("disconnect",()=>process.exit(1));
+}
 const TEST_MODE = process.env.NODE_ENV === "test";
 const PREVIEW_MODE = ["1", "true", "yes"].includes(String(process.env.PREVIEW_MODE || "").toLowerCase());
 
