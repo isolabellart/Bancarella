@@ -45,7 +45,7 @@ export default function Dashboard({ theme, toggle }) {
   return <div className="desk">
     <header className="desk-top">
       <Link to="/admin/dashboard" className="wordmark">
-        {data?.editionPages?.length ? <span style={{display:"flex",alignItems:"center",gap:6,fontSize:"clamp(.75rem,2vw,1.14rem)"}}><img width="34" height="34" alt="" src="/bancarella/edition.webp"/>{data.edition}</span> : <span>bancarella<span className="brand-dot">.</span></span>}
+        {data?.editionPages?.length ? <span style={{display:"flex",alignItems:"center",gap:6,fontSize:"clamp(.75rem,2vw,1.14rem)"}}><img width="34" height="34" alt="" src="/bancarella/edition.webp"/>{data.edition}</span> : <span style={{display:"flex",alignItems:"center",gap:6}}><img width="34" height="34" alt="" src="/bancarella/bancarella.webp"/><span>bancarella<span className="brand-dot">.</span></span></span>}
         <span className="merchant-name" data-custom-font={!!settings?.atelier?.fonts} title={settings?.storeName}>{settings?.storeName}</span>
       </Link>
       <Link to="/" target="_blank" rel="noopener" className="visit">{t("Negozio","Store")} ↗</Link>

@@ -31,6 +31,7 @@ export async function makePinHash(pin) {
 }
 export function securityTables(db) {
   db.exec(`
+ CREATE TABLE IF NOT EXISTS admin_password(id INTEGER PRIMARY KEY CHECK(id=1),encoded TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS admin_state(id INTEGER PRIMARY KEY CHECK(id=1),cipher TEXT,last INTEGER,revision INTEGER NOT NULL DEFAULT 0);
  INSERT OR IGNORE INTO admin_state(id) VALUES(1);
  CREATE TABLE IF NOT EXISTS admin_sessions(id INTEGER PRIMARY KEY, digest TEXT UNIQUE NOT NULL, created INTEGER, expires INTEGER, full INTEGER);
@@ -123,6 +124,7 @@ export function adminSecurity(
   const expiry = 5 * 60000,
     setups = new Map();
   let calculating = false;
+  pinHash=db.prepare('SELECT encoded FROM admin_password WHERE id=1').pluck().get()||pinHash;
   if (pinHash && !/^[a-f0-9]{32}:[a-f0-9]{64}$/.test(pinHash))
     throw Error("Invalid ADMIN_PIN_HASH");
   if (state().cipher) box.open(state().cipher);
@@ -298,6 +300,25 @@ export function adminSecurity(
           .prepare("SELECT lastBackup,reminder FROM recovery_state")
           .get(),
       });
+    });
+    app.post(base+"/password",stepUp("password"),async (req,res)=>{
+      const value=req.body.newPassword;
+      if(typeof value!=="string"||value.length>256||value.trim().length<15||value!==value.trim()||same(value,req.body.pin))return res.sendStatus(400);
+      if(calculating)return res.sendStatus(429);
+      calculating=true;
+      try{
+        const encoded=await makePinHash(value);
+        if(!session(req)?.full)return res.sendStatus(401);
+        db.transaction(()=>{
+          db.prepare("INSERT OR REPLACE INTO admin_password VALUES(1,?)").run(encoded);
+          db.exec("DELETE FROM admin_sessions");
+          audit(db,"password.changed");
+        }).immediate();
+        pinHash=encoded;
+        setups.clear();
+        req.session=null;
+        res.json({ok:true});
+      }finally{calculating=false}
     });
     app.post(base + "/begin", stepUp("enroll"), (req, res) => {
       if (state().cipher || material.trim().length < 32)

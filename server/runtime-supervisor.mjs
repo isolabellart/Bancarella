@@ -41,11 +41,11 @@ async function health(sequence){
 for(const event of ["SIGINT","SIGTERM"])process.once(event,()=>{closing=true;void stop()});
 try{
   if(control.info().trial)await control.run({stop,start,health});
-  else start(control.verifyActive());
+  else {const n=control.verifyActive();start(n);if(!await health(n))throw Error("Startup failed")}
   while(!closing){
     await wait(2000);
     if(closing)break;
-    if(child.exitCode!==null||child.signalCode)throw Error("Worker stopped");
+    if(!child||child.exitCode!==null||child.signalCode)throw Error("Worker stopped");
     if(existsSync(join(root,"request.json"))) {
       try{await control.run({stop,start,health})}
       catch{if(!child||control.info().trial)throw Error("Reconciliation required");

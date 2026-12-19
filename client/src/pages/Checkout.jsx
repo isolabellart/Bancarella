@@ -174,7 +174,7 @@ export default function Checkout() {
   const total = shippingUnavailable
     ? subtotalSats
     : subtotalSats+shippingSatsDisplay;
-  const minor=options?.rateMinor && Number.isSafeInteger(total) ? Number((BigInt(total)*BigInt(options.rateMinor)+50000000n)/100000000n):null;
+  const minor=mode!=="bitcoin" && Number.isSafeInteger(options?.rateMinor) && options.rateMinor>0 && Number.isSafeInteger(total) ? Number((BigInt(total)*BigInt(options.rateMinor)+50000000n)/100000000n):null;
   const fiatLabel=minor===null?"":new Intl.NumberFormat(language,{style:"currency",currency:options.currency}).format(minor/100);
   const onchainAllowed =
     paymentConfig?.onchainEnabled !== false &&
@@ -404,6 +404,10 @@ export default function Checkout() {
       }
     }
 
+    if(paymentMethod==="fiat" && (minor===null||minor<1)) {
+      alert(tx("Conversion unavailable. Refresh before retrying.","Conversione non disponibile. Ricarica prima di riprovare."));
+      return;
+    }
     if (!items.length) {
       alert(tx("Your cart is empty.", "Il tuo carrello è vuoto."));
       return;

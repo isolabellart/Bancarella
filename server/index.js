@@ -1296,10 +1296,16 @@ app.get("/api/public/nostr-testimonials", async (req, res) => {
     });
   }
 
+  try{
+    res.set("Cache-Control","no-cache");
+    res.json({testimonials:await loadPublicTestimonials(Settings.getAll())});
+  }catch{res.status(503).json({testimonials:[]})}
+});
+const pendingTestimonials=new Map();
+async function loadPublicTestimonials(settings){
   const CACHE_TTL_MS = 5 * 60 * 1000;
 
-  try {
-    const settings = Settings.getAll();
+
     const identifiers = [...new Set(
       String(settings.nostrTestimonials || "")
         .split(/\r?\n/)
@@ -1307,10 +1313,10 @@ app.get("/api/public/nostr-testimonials", async (req, res) => {
         .filter((value) => /^nevent1[023456789acdefghjklmnpqrstuvwxyz]+$/i.test(value))
     )];
 
-    res.set("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
+
 
     if (!identifiers.length) {
-      return res.json({ testimonials: [] });
+      return [];
     }
 
     const relaySettings = {
@@ -1338,15 +1344,19 @@ app.get("/api/public/nostr-testimonials", async (req, res) => {
       nostrTestimonialsCache.key === cacheKey &&
       nostrTestimonialsCache.expiresAt > nowMs
     ) {
-      return res.json({ testimonials: nostrTestimonialsCache.data });
+      return nostrTestimonialsCache.data;
     }
 
+    if(pendingTestimonials.has(cacheKey))return pendingTestimonials.get(cacheKey);
+    const task=(async()=>{
     const profileCache = new Map();
 
     const testimonials = (await Promise.all(identifiers.map(async (identifier) => {
       try {
         const event = await fetchNostrEventByNevent(identifier, relays);
-        if (!event || typeof event.content !== "string") return null;
+        if (!event || event.kind!==1 || typeof event.content !== "string") return null;
+        const ref=nip19.decode(identifier).data;
+        if(ref.id!==event.id||(ref.author&&ref.author!==event.pubkey)||!verifyEvent(JSON.parse(JSON.stringify(event))))return null;
 
         let profile = profileCache.get(event.pubkey);
         if (profile === undefined) {
@@ -1422,12 +1432,20 @@ app.get("/api/public/nostr-testimonials", async (req, res) => {
       data: testimonials
     };
 
-    res.json({ testimonials });
-  } catch (err) {
-    console.error("[nostr testimonials] Route failed:", err?.message || err);
-    res.status(500).json({ testimonials: [], error: "Unable to load testimonials" });
-  }
-});
+    return testimonials;
+    })();
+    pendingTestimonials.set(cacheKey,task);
+    try{return await task}finally{pendingTestimonials.delete(cacheKey)}
+}
+async function homepageTestimonials(){
+  const settings=Settings.getAll();
+  if(!settings.nostrTestimonials)return [];
+  let timer;
+  try{
+    const rows=await Promise.race([loadPublicTestimonials(settings),new Promise(resolve=>{timer=setTimeout(()=>resolve([]),1200)})]);
+    return Settings.getAll().nostrTestimonials===settings.nostrTestimonials?rows:[];
+  }catch{return []}finally{clearTimeout(timer)}
+}
 // Expose the storefront logo as a crawlable image URL for Open Graph.
 app.get("/api/public/store-logo", (req, res) => {
   try {
@@ -2305,7 +2323,7 @@ async function checkoutInvoice(req,res) {
       key=studio.request(req);
       const prior=studio.lookup(key);
       if (prior) return receipt(prior);
-      const mode=app.locals.studioPayments?.().mode || "bitcoin";
+      const mode=app.locals.paymentOptions?.().mode || "bitcoin";
       if(!["lightning","onchain","fiat"].includes(req.body.paymentMethod) ||
          (req.body.paymentMethod==="fiat" ? mode==="bitcoin":mode==="fiat")) return res.sendStatus(403);
     }
@@ -3308,7 +3326,7 @@ if (!DEV) {
   });
 
   // Serve SPA for all other non-API paths with default metadata
-  app.get(/^\/(?!api\/).*/, (req, res) => {
+  app.get(/^\/(?!api\/).*/, async (req, res) => {
     const settings = Settings.getPublic();
     const meta = buildDefaultMeta(req, settings);
     const pages = new Map([
@@ -3327,7 +3345,8 @@ if (!DEV) {
     const [title,description]=page;
     if (siteOrigin) meta.url=siteOrigin+req.path;
     const base=renderIndexWithMeta(cachedIndexHtml,{...meta,title,description});
-    const html=readablePage(base,{origin:siteOrigin,path:req.path,title,description,catalog:Products.publicIndex});
+    const testimonials=req.path==="/"?await homepageTestimonials():[];
+    const html=readablePage(base,{origin:siteOrigin,path:req.path,title,description,catalog:Products.publicIndex,testimonials});
     res.set("Cache-Control","no-cache").type("html").send(html);
   });
 }
@@ -3338,7 +3357,7 @@ if (!DEV) {
 let server = null;
 if (!TEST_MODE || PREVIEW_MODE) {
   server = app.listen(PORT, process.env.HOST || "0.0.0.0", () => {
-    console.log(`Server listening on http://0.0.0.0:${PORT}`);
+    console.log(`Server listening on http://${process.env.HOST||"0.0.0.0"}:${PORT}`);
   });
   if (spaProxy) server.on("upgrade", spaProxy.upgrade);
 }

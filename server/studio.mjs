@@ -134,7 +134,7 @@ app.post("/api/admin/studio-relay",requireAdmin,async (_req,res)=>{
 });
 const routes = new Map([
   ["GET", /^\/api\/(?:health|public\/store-logo|products\/[\w-]+\/zoom\/\d+\/[a-f0-9-]+\/\d+\/\d+\/\d+|products(?:\/[\w-]+(?:\/(?:image|thumb)\/\d+(?:\.\w+)?)?)?|admin\/(?:valuation(?:\/shipping(?:\/preset)?)?|security|updates|analytics|adoption|digital|config|me|overview|settings|orders|products(?:\/[\w-]+)?))$/],
-  ["POST", /^\/api\/admin\/(?:valuation\/(?:convert|restore|shipping\/(?:convert|restore|preset\/restore))|studio-relay|digital(?:\/availability)?|artwork|analytics|adoption|login|second|security\/(?:begin|confirm|regenerate|disable|revoke)|recovery\/(?:backup|verify|stage|reminder)|logout|products(?:\/reorder)?)$/],
+  ["POST", /^\/api\/admin\/(?:valuation\/(?:convert|restore|shipping\/(?:convert|restore|preset\/restore))|studio-relay|digital(?:\/availability)?|artwork|analytics|adoption|login|second|security\/(?:begin|confirm|regenerate|disable|revoke|password)|recovery\/(?:backup|verify|stage|reminder)|logout|products(?:\/reorder)?)$/],
   ["PUT", /^\/api\/admin\/(?:valuation(?:\/shipping(?:\/preset)?)?|settings|products\/[\w-]+(?:\/nostr\/teaser)?)$/],
   ["DELETE", /^\/api\/admin\/products\/[\w-]+$/]
 ]);
@@ -158,7 +158,8 @@ handler = (req, res) => {
       ((!read || req.headers.origin !== undefined) && req.headers.origin !== origin) ||
       (req.headers["sec-fetch-site"] === "cross-site" && !landing)) return reject();
   res.setHeader("Content-Security-Policy",
-    "connect-src 'self' ws://127.0.0.1:8080; frame-src 'self'; frame-ancestors " + (req.url === "/?atelierPreview=1" ? "'self'" : "'none'") + "; form-action 'self'; base-uri 'self'; object-src 'none'");
+    "img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ws://127.0.0.1:8080; frame-src 'self'; frame-ancestors " + (req.url === "/?atelierPreview=1" ? "'self'" : "'none'") + "; form-action 'self'; base-uri 'self'; object-src 'none'");
+  for(const name of Object.keys(req.headers))if(name.startsWith("x-forwarded-"))delete req.headers[name];
   const path = req.url.split("?")[0];
   if (!path.startsWith("/api/")) return read ? dev.middlewares(req, res) : reject();
   const json = data => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(data));
@@ -176,10 +177,8 @@ handler = (req, res) => {
         /^\/api\/admin\/orders\/[a-zA-Z0-9_-]+\/status$/.test(path)))) return app(req,res);
   if (app.locals.studioRoutes?.has(req.method+" "+path)) return app(req,res);
   if (!routes.get(req.method)?.test(path)) return reject();
-  for (const key of Object.keys(req.headers)) {
-    if (key.startsWith("x-forwarded-")) delete req.headers[key];
-  }
   app(req, res);
 };
 console.log("Bancarella Studio · solo dati di prova · Ctrl+C per uscire");
-console.log(origin, origin + "/admin", "PIN:", pin);
+if(db.prepare("SELECT 1 FROM admin_password").get())console.log(origin,origin+"/admin","Usa la password Studio configurata.");
+else console.log(origin, origin + "/admin", "PIN:", pin);

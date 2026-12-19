@@ -49,7 +49,7 @@ export default function Security({ backup = false }) {
   async function run(action, extra = {}) {
     if (busy) return;
     if (
-      ["disable", "regenerate", "revoke", "stage"].includes(action) &&
+      ["password","disable", "regenerate", "revoke", "stage"].includes(action) &&
       !confirm(t("Confermi questa operazione?", "Confirm this operation?"))
     )
       return;
@@ -79,6 +79,7 @@ export default function Security({ backup = false }) {
           setNotice(t("Caricati ", "Uploaded ") + size(p.loaded));
       } else if (action === "reminder") body = extra;
       const { data } = await api.post(path, body, config);
+      if(action==="password"){window.location.replace("/admin");return}
       let message = t("Operazione completata.", "Done.");
       if (action === "backup") {
         download(
@@ -420,6 +421,13 @@ export default function Security({ backup = false }) {
               </div>
             </>
           )}
+          {!setup&&<fieldset disabled={busy}>
+            <legend>{t("Sostituisci PIN o password","Replace PIN or password")}</legend>
+            <p>{t("Almeno 15 caratteri. Salvala prima di confermare. Sostituisce il PIN anche dopo un riavvio e chiude tutte le sessioni.","Use at least 15 characters. Save it before confirming. Replaces the PIN across restarts and signs out all sessions.")}</p>
+            <label>{t("Nuova password","New password")}<input type="password" autoComplete="new-password" value={password} maxLength={256} onChange={e=>setPassword(e.target.value)}/></label>
+            <label>{t("Ripeti password","Repeat password")}<input type="password" autoComplete="new-password" value={repeat} onChange={e=>setRepeat(e.target.value)}/></label>
+            <button disabled={!ready||password!==repeat||password.length<15||password.trim()!==password||password===pin} onClick={()=>run("password",{newPassword:password})}>{t("Salva ed esci","Save and sign out")}</button>
+          </fieldset>}
           <h2>{t("Sessioni attive", "Active sessions")}</h2>
           {info.sessions.map((s, i) => (
             <p key={i}>
