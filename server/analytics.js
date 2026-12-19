@@ -31,6 +31,15 @@ export function analytics(
  INSERT OR IGNORE INTO analytics_policy VALUES(1,0,90,NULL);
  CREATE TABLE IF NOT EXISTS analytics_daily(day TEXT,page TEXT,product TEXT,kind TEXT,source TEXT,device TEXT,n INTEGER,
  PRIMARY KEY(day,page,product,kind,source,device)) WITHOUT ROWID;`);
+  const demo = excluded && process.env.NODE_ENV==="test" && process.env.STUDIO_PRICING==="true";
+  if(demo){
+    const sample=db.prepare("INSERT OR IGNORE INTO analytics_daily VALUES(?,?,?,?,?,?,?)");
+    db.transaction(()=>{
+      const products=db.prepare("SELECT id FROM products WHERE hidden=0 ORDER BY id LIMIT 6").all();
+      for(let i=0;i<30;i++)products.forEach(({id},j)=>sample.run(utc(clock()-i*day),"product",id,"page","internal",i%2?"desktop":"mobile",1+(i*7+j*3)%17));
+      db.prepare("DELETE FROM analytics_daily WHERE day<?").run(utc(clock()-29*day));
+    })();
+  }
   const read = () =>
     db.prepare("SELECT enabled,days,since FROM analytics_policy").get();
   let policy = read(),
@@ -188,7 +197,7 @@ export function analytics(
     }
     res.json({
       policy,
-      excluded,
+      excluded,demo,
       from,
       to,
       products,

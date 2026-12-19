@@ -19,7 +19,7 @@ const work = realpathSync(join(import.meta.dirname, ".."));
 const client = join(work, "client");
 const host = "127.0.0.1";
 const origin = "http://127.0.0.1:8080";
-const dir = join(realpathSync(homedir()), "Library", "Application Support", "Bancarella", "Studio-Recovery-v5");
+const dir = join(realpathSync(homedir()), "Library", "Application Support", "Bancarella", "Studio-Recovery-v6");
 const file = join(dir, "shop-studio.sqlite");
 const pin = String(randomInt(10000000, 100000000));
 Object.assign(process.env, {
@@ -163,7 +163,7 @@ handler = (req, res) => {
   if (!path.startsWith("/api/")) return read ? dev.middlewares(req, res) : reject();
   const json = data => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(data));
   if (read && path === "/api/public-settings") {
-    return json({ ...Settings.getPublic(), studioLocal: true, studioPayments:app.locals.studioPayments?.() || {mode:"bitcoin"}, nostrShopPubkey: "", nostrCommentsEnabled: false,
+    return json({ ...Settings.getPublic(), studioLocal: true, paymentOptions:app.locals.paymentOptions?.() || {mode:"bitcoin"}, nostrShopPubkey: "", nostrCommentsEnabled: false,
       nostrCommentsReadOnly: true });
   }
   if (read && path === "/api/public/nostr-testimonials") {
@@ -174,6 +174,7 @@ handler = (req, res) => {
   if ((req.method==="GET" && ["/api/orders/mine","/api/admin/studio-outbox"].includes(path)) ||
       (req.method==="POST" && (["/api/studio/order","/api/checkout/shipping-quote"].includes(path) ||
         /^\/api\/admin\/orders\/[a-zA-Z0-9_-]+\/status$/.test(path)))) return app(req,res);
+  if (app.locals.studioRoutes?.has(req.method+" "+path)) return app(req,res);
   if (!routes.get(req.method)?.test(path)) return reject();
   for (const key of Object.keys(req.headers)) {
     if (key.startsWith("x-forwarded-")) delete req.headers[key];

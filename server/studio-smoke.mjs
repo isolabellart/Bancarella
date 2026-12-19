@@ -148,7 +148,7 @@ async function check(previous) {
 try {
   const first=await check();
   await check(first);
-  assert(readdirSync(join(home,"Library","Application Support","Bancarella","Studio-Recovery-v5"))
+  assert(readdirSync(join(home,"Library","Application Support","Bancarella","Studio-Recovery-v6"))
     .some(name=>name.startsWith("before-start-")));
   console.log("Studio smoke OK",process.platform,process.arch);
 } finally {

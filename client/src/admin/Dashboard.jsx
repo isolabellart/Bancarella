@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useOutletContext, Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useSettings } from "../store/settings.jsx";
 import api from "../services/api.js";
 import AsyncButton from "../components/AsyncButton.jsx";
@@ -35,6 +35,7 @@ function useOverview() {
   return data;
 }
 export default function Dashboard({ theme, toggle }) {
+  const data=useOverview();
   const nav = useNavigate();
   const { settings } = useSettings();
   const { t, lang, choose } = useAdminI18n();
@@ -44,7 +45,7 @@ export default function Dashboard({ theme, toggle }) {
   return <div className="desk">
     <header className="desk-top">
       <Link to="/admin/dashboard" className="wordmark">
-        <span>bancarella<span className="brand-dot">.</span></span>
+        {data?.editionPages?.length ? <span style={{display:"flex",alignItems:"center",gap:6,fontSize:"clamp(.75rem,2vw,1.14rem)"}}><img width="34" height="34" alt="" src="/bancarella/edition.webp"/>{data.edition}</span> : <span>bancarella<span className="brand-dot">.</span></span>}
         <span className="merchant-name" data-custom-font={!!settings?.atelier?.fonts} title={settings?.storeName}>{settings?.storeName}</span>
       </Link>
       <Link to="/" target="_blank" rel="noopener" className="visit">{t("Negozio","Store")} ↗</Link>
@@ -61,14 +62,15 @@ export default function Dashboard({ theme, toggle }) {
         {links.map(([id,it,en]) => <NavLink key={id} end={id==="overview"}
           to={id==="overview" ? "/admin/dashboard" : "/admin/dashboard/"+id}>
           <Icon name={id}/>{t(it,en)}</NavLink>)}
+        {data?.editionPages?.map(p=>p.panel?<NavLink key={p.href} to={"/admin/dashboard/edition/"+p.panel}><Icon name={p.icon||"services"}/>{t(p.it,p.en)}</NavLink>:<a key={p.href} href={p.href+"?lang="+lang}><Icon name="extensions"/>{t(p.it,p.en)}</a>)}
       </nav>
-      <main className="admin-content"><Outlet/></main>
+      <main className="admin-content"><Outlet context={data}/></main>
     </div>
   </div>;
 }
 export function Overview() {
   const { t } = useAdminI18n();
-  const data = useOverview();
+  const data = useOutletContext();
   return <section className="desk-overview">
     <h1>{t("Il tuo negozio.","Your shop.")}</h1>
     <p>{t("Tutto ciò che serve, al suo posto.","Everything you need, in one place.")}</p>
@@ -83,7 +85,7 @@ export function Overview() {
       <p>{t("Menu, testi, logo e aspetto","Menu, text, logo and appearance")}</p></div><span>›</span></Link>
     <Link className="desk-status" to="services"><Icon name="services"/>{t("Servizi del negozio","Shop services")}</Link>
     <Link className="desk-status" to="analytics"><Icon name="analytics"/>{t("Statistiche","Analytics")}</Link>
-    {data?.editionPages?.map(p=><a key={p.href} className="desk-status" href={p.href}>{t(p.it,p.en)}</a>)}
+    {data?.editionPages?.map(p=><a key={p.href} className="desk-status" href={p.panel?"/admin/dashboard/edition/"+p.panel:p.href}>{t(p.it,p.en)}</a>)}
       <details className="desk-guide">
         <summary>{t("Da dove comincio?", "Getting started")}</summary>
         <ol>

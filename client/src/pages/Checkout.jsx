@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
+import {acceptHostedURL} from "../store/hosted.js";
 import PriceNotice, {useCartReview} from "../components/PriceNotice.jsx";
 import { useCart } from "../store/cart.jsx";
 import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
@@ -55,7 +56,8 @@ export default function Checkout() {
     notes: ""
   });
   const [paymentMethod, setPaymentMethod] = useState("lightning");
-  const mode=studio ? remoteSettings?.studioPayments?.mode || "bitcoin" : "bitcoin";
+  const options=remoteSettings?.paymentOptions;
+  const mode=options?.mode || "bitcoin";
   useEffect(()=>{setPaymentMethod(mode==="fiat"?"fiat":"lightning")},[mode]);
   const attempt=useRef({});
   const [shippingReview,setShippingReview]=useState(null);
@@ -172,6 +174,8 @@ export default function Checkout() {
   const total = shippingUnavailable
     ? subtotalSats
     : subtotalSats+shippingSatsDisplay;
+  const minor=options?.rateMinor && Number.isSafeInteger(total) ? Number((BigInt(total)*BigInt(options.rateMinor)+50000000n)/100000000n):null;
+  const fiatLabel=minor===null?"":new Intl.NumberFormat(language,{style:"currency",currency:options.currency}).format(minor/100);
   const onchainAllowed =
     paymentConfig?.onchainEnabled !== false &&
     (!paymentConfig?.onchainMinSats || total >= paymentConfig.onchainMinSats);
@@ -430,11 +434,15 @@ export default function Checkout() {
       paymentMethod,expectedShippingSats:shippingSatsDisplay
     };
     try {
-      if(studio){
-        const body={...payload,expectedTotal:total};
+      if(studio || paymentMethod==="fiat"){
+        const body={...payload,expectedTotal:total,expectedMinor:paymentMethod==="fiat"?minor:null};
         const fingerprint=JSON.stringify(body);
         if(attempt.current.fingerprint!==fingerprint) attempt.current={fingerprint,key:crypto.randomUUID()};
-        const {data}=await api.post("/studio/order",body,{headers:{"Idempotency-Key":attempt.current.key}});
+        const {data}=await api.post(studio?"/studio/order":"/checkout/create-invoice",body,{headers:{"Idempotency-Key":attempt.current.key}});
+        if(!studio){
+          if(!acceptHostedURL(data.url))throw Error("Unavailable");
+          window.location.assign(data.url);return;
+        }
         if(!data.orderId) throw Error("Studio");
         setPreviewReceipt(data);
         clear();
@@ -653,11 +661,11 @@ export default function Checkout() {
             <span>03</span>
             <div>
               <h2>{tx("Payment method", "Metodo di pagamento")}</h2>
-              <p>{tx("Choose your Bitcoin payment method.", "Scegli come pagare in Bitcoin.")}</p>
+              <p>{mode==="bitcoin"?tx("Choose your Bitcoin payment method.", "Scegli come pagare in Bitcoin."):tx("Choose a test method","Scegli un metodo di prova")}</p>
             </div>
           </div>
           <div className="checkout-methods">
-            {mode!=="bitcoin" && <button type="button" className={"checkout-method "+(paymentMethod==="fiat"?"active":"")} aria-pressed={paymentMethod==="fiat"} onClick={()=>changePaymentMethod("fiat")}>Fiat · Studio</button>}
+            {mode!=="bitcoin" && <button type="button" className={"checkout-method "+(paymentMethod==="fiat"?"active":"")} aria-pressed={paymentMethod==="fiat"} onClick={()=>changePaymentMethod("fiat")}>{fiatLabel} · {studio?"Studio":tx("Test card","Carta di prova")}</button>}
             {mode!=="fiat" && <>
             <button
               type="button"
@@ -670,7 +678,7 @@ export default function Checkout() {
                   <small>{tx("Fast Bitcoin payment", "Pagamento rapido in Bitcoin")}</small>
                 </span>
                 <span className="checkout-radio" aria-hidden="true"/>
-            </button></>}
+            </button>
             <button
               type="button"
               className={`checkout-method ${paymentMethod === "onchain" ? "active" : ""}`} aria-pressed={paymentMethod === "onchain"}
@@ -685,7 +693,7 @@ export default function Checkout() {
                   <small>{tx("Wallet-to-wallet payment", "Pagamento diretto tra wallet")}</small>
                 </span>
                 <span className="checkout-radio" aria-hidden="true"/>
-            </button>
+            </button></>}
           </div>
           <div className="mt-2 text-xs bc-checkout-muted">
             {tx("Lightning payments are usually instant. On-chain payments are monitored automatically until confirmation.", "I pagamenti Lightning sono generalmente immediati. I pagamenti on-chain vengono monitorati automaticamente fino alla conferma.")}
@@ -786,6 +794,7 @@ export default function Checkout() {
             {tx("Shipping is not available for", "Spedizione non disponibile per")} {countryLabel}. {tx("Choose a different country or contact us.", "Scegli un altro paese o contattaci.")}
           </div>
         )}
+        {fiatLabel && options.display!=="sats" && <p>{tx("Converted total","Totale convertito")} · {fiatLabel}</p>}
         <div className="checkout-total-row checkout-grand-total">
           <div className="font-semibold">{tx("Total", "Totale")}</div>
           <div className="font-semibold">{formatSats(total)} sats</div>

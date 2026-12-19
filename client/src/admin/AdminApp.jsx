@@ -1,3 +1,4 @@
+import Edition from "./Edition.jsx";
 import Digital from "./Digital.jsx";
 import Analytics from "./Analytics.jsx";
 import Updates from "./Updates.jsx";
@@ -60,6 +61,7 @@ export default function AdminApp() {
             <Route index element={<Login />} />
             <Route path="dashboard" element={<Dashboard theme={theme} toggle={toggle} />}>
               <Route index element={<Overview />} />
+              <Route path="edition/:panel" element={<Edition />} />
               <Route path="products" element={<Products />} />
               <Route path="products/new" element={<Products create />} />
               <Route path="services" element={<Services />} />

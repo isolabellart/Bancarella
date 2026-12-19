@@ -88,7 +88,7 @@ export default function Analytics() {
           onChange={(e) => save(!!policy.enabled, Number(e.target.value))}
         >
           {[30, 90, 365, 730].map((v) => (
-            <option key={v}>{v}</option>
+            <option key={v} value={v}>{t(...({for_sale:["In vendita","For sale"],sold:["Venduto","Sold"],gifted:["Regalato","Gifted"],personal_collection:["Collezione personale","Personal collection"],unclassified:["Non classificato","Unclassified"],hidden:["Nascosto","Hidden"]})[v])}</option>
           ))}
         </select>
       </label>
@@ -135,11 +135,17 @@ export default function Analytics() {
               )}
             </p>
           )}
+          {data.demo && <p>{t("Campione sintetico · UTC","Synthetic sample · UTC")}</p>}
+          {days.length>0 && <div style={{display:"flex",gap:1,height:125,alignItems:"end",marginBlock:16}} aria-hidden="true">
+            {days.map(r=><div key={r.label} title={r.label+" · "+r.n} style={{flex:1,height:100*r.n/max+"%",background:"#eb8b38",borderRadius:"3px 3px 0 0"}}/>)}
+          </div>}
+          <details><summary>{t("Dettaglio giornaliero","Daily breakdown")}</summary>
           {days.map((r) => (
             <p key={r.label}>
               {r.label} <meter value={r.n} max={max} /> {r.n}
             </p>
           ))}
+          </details>
           {[pages, data.sources, data.devices].map((rows, i) => (
             <p key={i}>{rows.map((r) => r.label + " · " + r.n).join(" / ")}</p>
           ))}

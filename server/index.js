@@ -270,7 +270,7 @@ app.use(makeCors(CORS_ORIGIN));
 app.use(sessions(SESSION_SECRET));
 const security=adminSecurity(db,{pin:ADMIN_PIN,secret:SESSION_SECRET,shop:()=>String(Settings.getAll().storeName||"Admin")});
 app.use(security.guard);
-if(!PREVIEW_MODE)mountEdition({app,db,security,requireAdmin,Orders,testing:TEST_MODE});
+if(!PREVIEW_MODE)mountEdition({app,db,security,requireAdmin,Orders,testing:TEST_MODE,pricing:()=>Pricing.snapshot()});
 const parseJson = limit => express.json({
   limit,
   verify: (req, res, buf) => {
@@ -333,6 +333,8 @@ app.use((req, res, next) => {
 });
 
 // ---------------------------------------------------------------------
+// Edition actions consume the same parsed, session-checked JSON as core Admin.
+app.locals.registerEditionActions?.();
 // ntfy sender
 // ---------------------------------------------------------------------
 function ntfyNotifyPaid(order) {
@@ -1235,7 +1237,7 @@ app.get("/api/public-settings", async (req, res) => {
 
   res.json({
     ...settings,
-    digitalEnabled,
+    paymentOptions:app.locals.paymentOptions?.(),digitalEnabled,
     localAnalytics: counts.active() && !req.session?.admin,
     nostrShopPubkey,
     nostrCommentsReadOnly: !getShopKeys()
@@ -1624,7 +1626,7 @@ app.get("/api/admin/config", (req, res) => res.json({ lang: ADMIN_LANG }));
 // ---------------------------------------------------------------------
 app.get("/api/admin/overview", requireAdmin, (req, res) => {
   res.set("Cache-Control", "no-store").json({
-    ...Settings.overview(),editionPages,
+    ...Settings.overview(),editionPages,edition,
     studio: TEST_MODE || PREVIEW_MODE,
     studioRelay: app.locals.studioRelay === true,
     services: {
@@ -2098,7 +2100,8 @@ app.post("/api/admin/orders/:id/status", requireAdmin, async (req, res) => {
       return res.status(409).json({ error: "Invalid payment transition" });
     }
     if (app.locals.studioOrders) return res.json(orderView(app.locals.studioOrders.advance(id,status,{courier,tracking})));
-    if (!["lightning","onchain"].includes(existing.paymentMethod) || db.prepare("SELECT 1 FROM digital_purchases WHERE orderId=?").get(id))return res.sendStatus(409);
+    const externalPaid=app.locals.allowShipping?.(existing) && before>=0 && ["PREPARATION","SHIPPED"].includes(status);
+    if ((!externalPaid && !["lightning","onchain"].includes(existing.paymentMethod)) || db.prepare("SELECT 1 FROM digital_purchases WHERE orderId=?").get(id))return res.sendStatus(409);
     const updated = Orders.setStatus(id, status, { courier, tracking });
     if (updated?.status === "PAYMENT_REVIEW") return res.status(409).json({error:"Reconciliation required"});
     if (updated?.__justPaid) notifyPaidOnce(updated);
@@ -2292,6 +2295,9 @@ async function checkoutInvoice(req,res) {
     const { items } = req.body || {};
     const rawCustomer = req.body?.customer || {};
     const studio=app.locals.studioOrders;
+    const external=!studio && req.body?.paymentMethod==="fiat";
+    if(external && !app.locals.externalCheckout)return res.sendStatus(403);
+    if(!studio && !external && app.locals.paymentOptions?.()?.mode==="fiat")return res.sendStatus(403);
     if (req.path==="/api/studio/order" && !studio) return res.sendStatus(403);
     const receipt=o=>res.set("Cache-Control","no-store").json({orderId:o.id,total:o.totalSats,method:o.paymentMethod,status:o.status});
     let key;
@@ -2395,8 +2401,18 @@ async function checkoutInvoice(req,res) {
 
     if(studio){
       if(req.body.expectedTotal!==total) return res.status(409).json({error:"PRICE_CHANGED"});
+      if(paymentMethod==="fiat" && !app.locals.checkStudioAmount?.(total,req.body.expectedMinor))return res.sendStatus(409);
       return receipt(studio.pay(key,{...sanitizedCustomer,clientId:req.session.cid,items:loaded,
         subtotalSats:subtotal,shippingSats:shipping,totalSats:total,paymentMethod}));
+    }
+    if(external) {
+      if(req.body.expectedTotal!==total) return res.status(409).json({error:"PRICE_CHANGED"});
+      try {
+        return res.json(await app.locals.externalCheckout({
+          order:{...sanitizedCustomer,clientId:req.session.nostrPubkey ? "nostr:"+req.session.nostrPubkey : req.session.cid,
+          items:loaded,subtotalSats:subtotal,shippingSats:shipping,totalSats:total},
+          expectedMinor:req.body.expectedMinor,token:req.get("Idempotency-Key")}));
+      }catch{return res.status(409).json({error:"Payment unavailable. Check your orders before retrying."})}
     }
     // Provider-specific wallet resolution (Lightning side)
     const walletId = await (async () => {
