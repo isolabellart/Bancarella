@@ -73,6 +73,8 @@ process.chdir(root);
 await build({root,envDir:false,base:prefix,build:{outDir:output,emptyOutDir:false},plugins:[{
  name:"static-review",enforce:"pre",
  transform(code,id){
+  if(id.endsWith("/src/pages/ProductDetail.jsx"))return code.replace(">ISOLABELLART</span>",">{remoteSettings?.storeName || 'Bancarella'}</span>");
+  if(id.endsWith("/src/components/Footer.jsx"))return code.replace(/<span aria-hidden="true">·<\/span>\s*<Link\s+to="\/admin"[\s\S]*?<\/Link>/,"");
   if(id.endsWith("/src/main.jsx")){
    code=code.replace("BrowserRouter,","HashRouter as BrowserRouter,").replace(/const AdminApp = .*;/,"");
    const start=code.indexOf("<Routes>"),end=code.indexOf("</Routes>");
