@@ -53,6 +53,8 @@ export default function Digital() {
   return (
     <section className="bc-safe">
       <h1>{t("Prodotti digitali", "Digital products")}</h1>
+      <p>{t("File fino a 8 MiB. Vendita con Lightning, senza spedizione. Le nuove versioni vengono salvate come bozze.","Files up to 8 MiB. Lightning checkout without shipping. New versions start as drafts.")}</p>
+      {state?.enabled&&<p>{t("Dopo l’attivazione il file appare in Prodotti digitali, nel piè di pagina della vetrina.","Once activated, your file appears under Digital products in the shop footer.")}</p>}
       <p role="status">{notice}</p>
       {!state?.enabled && (
         <p>
@@ -91,7 +93,7 @@ export default function Digital() {
       {state?.assets.map((a) => (
         <details key={a.id}>
           <summary>
-            {a.title} · {a.version} · {a.sats} sats
+            {a.active?t("Attivo","Active"):t("Bozza o ritirato","Draft or withdrawn")} · {a.title} · {a.version} · {a.sats} sats
           </summary>
           <p>
             {a.bytes} B · SHA-256 {a.hash}

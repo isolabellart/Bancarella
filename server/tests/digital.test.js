@@ -32,6 +32,11 @@ it("issues a shipping-free digital invoice and gates each download on the paid o
     .type("application/octet-stream")
     .send(file)
     .expect(200);
+  expect((await request(app).get("/api/digital")).body.assets).toHaveLength(0);
+  await request(app).post("/api/admin/digital/availability").set("x-admin","1").send({id:asset,active:true}).expect(200);
+  expect((await request(app).get("/api/digital")).body.assets).toHaveLength(1);
+  await request(app).post("/api/admin/digital").set("x-admin","1").query({title:"Fail",version:"../file",price:1}).type("application/octet-stream").send(file).expect(400);
+  await request(app).post("/api/admin/digital").set("x-admin","1").query({title:"Fail",version:"1",price:1}).type("application/octet-stream").send(Buffer.alloc(8388609)).expect(413);
   const post = (route, body, buyer = "guest") =>
     request(app)
       .post("/api/digital/" + route)
@@ -49,6 +54,8 @@ it("issues a shipping-free digital invoice and gates each download on the paid o
   Orders.markPaidByHash(hash);
   Orders.markPaidByHash(hash);
   await post("token", { id }, "other").expect(404);
+  await request(app).post("/api/admin/digital/availability").set("x-admin","1").send({id:asset,active:false}).expect(200);
+  await post("invoice",purchase).expect(409);
   const { body } = await post("token", { id }).expect(200);
   await post("download", body, "other").expect(404);
   const response = await post("download", body).expect(200);

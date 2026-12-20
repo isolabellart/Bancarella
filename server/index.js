@@ -2319,10 +2319,10 @@ app.post("/api/checkout/shipping-quote",async(req,res)=>{
     const entries=items.map(i=>{
       const p=Products.get(i.productId,{includeImages:false});
       if(!p||p.artworkStatus!=="for_sale"||!p.available||p.hidden||i.qty>maxPurchasableForProduct(p))throw Error("Item not available");
-      return {...i,shippingZoneOverrides:p.shippingZoneOverrides};
+      return {productId:p.id,qty:i.qty,priceSats:p.priceSats,shippingZoneOverrides:p.shippingZoneOverrides};
     });
     const result=shippingFor(country,entries);
-    return res.json({shippingSats:result.amount});
+    return res.json({shippingSats:result.amount,breakdown:app.locals.cartQuote?.(entries,result.amount)});
   }catch(e){return res.status(e.message==="PRICE_UNAVAILABLE"?409:400).json({error:e.message==="PRICE_UNAVAILABLE"?"PRICE_UNAVAILABLE":"Shipping unavailable"});}
 });
 app.post("/api/checkout/create-invoice", checkoutInvoice);
@@ -2436,11 +2436,15 @@ async function checkoutInvoice(req,res) {
       return res.status(400).json({ error: `Minimum on-chain amount is ${ONCHAIN_MIN_SATS} sats` });
     }
 
+    const breakdown=(external||paymentMethod==="fiat")?app.locals.cartQuote?.(loaded,shipping):null;
+    if((external||paymentMethod==="fiat")&&(!breakdown||breakdown.minor!==req.body.expectedMinor||
+       (req.body.expectedBreakdown!==undefined&&JSON.stringify(req.body.expectedBreakdown)!==JSON.stringify(breakdown))))
+      return res.status(409).json({error:"PRICE_CHANGED"});
     if(studio){
       if(req.body.expectedTotal!==total) return res.status(409).json({error:"PRICE_CHANGED"});
       if(paymentMethod==="fiat" && !app.locals.checkStudioAmount?.(total,req.body.expectedMinor))return res.sendStatus(409);
       return receipt(studio.pay(key,{...sanitizedCustomer,clientId:req.session.cid,items:loaded,
-        subtotalSats:subtotal,shippingSats:shipping,totalSats:total,paymentMethod},paymentMethod==="fiat"?{minor:req.body.expectedMinor,currency:app.locals.paymentOptions().currency}:null));
+        subtotalSats:subtotal,shippingSats:shipping,totalSats:total,paymentMethod},breakdown));
     }
     if(external) {
       if(req.body.expectedTotal!==total) return res.status(409).json({error:"PRICE_CHANGED"});
@@ -2448,7 +2452,7 @@ async function checkoutInvoice(req,res) {
         return res.json(await app.locals.externalCheckout({
           order:{...sanitizedCustomer,clientId:req.session.nostrPubkey ? "nostr:"+req.session.nostrPubkey : req.session.cid,
           items:loaded,subtotalSats:subtotal,shippingSats:shipping,totalSats:total},
-          expectedMinor:req.body.expectedMinor,token:req.get("Idempotency-Key")}));
+          breakdown,expectedMinor:req.body.expectedMinor,token:req.get("Idempotency-Key")}));
       }catch{return res.status(409).json({error:"Payment unavailable. Check your orders before retrying."})}
     }
     // Provider-specific wallet resolution (Lightning side)

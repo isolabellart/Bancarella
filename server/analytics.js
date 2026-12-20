@@ -187,7 +187,7 @@ export function analytics(
       )
       .all(from, to);
     if (req.query.csv === "1") {
-      const rows = products.map((r) =>
+      const rows = products.filter(p=>!req.query.status||(p.hidden?"hidden":p.artworkStatus)===req.query.status).map((r) =>
         [r.id, r.title || "", r.views, r.zoom, r.additions].map(csv).join(","),
       );
       return res

@@ -1,10 +1,12 @@
-import {nonBitcoin,methodLabel,paymentTotal} from "../utils/orderPayment.js";
+import {component,nonBitcoin,methodLabel,paymentTotal} from "../utils/orderPayment.js";
+import {useStorefrontLanguage} from "../store/storefrontLanguage.jsx";
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import api, { absoluteApiUrl } from "../services/api.js";
 import { formatSats } from "../utils/format.js";
 
 export default function Orders() {
+  const {language:lang}=useStorefrontLanguage();
   const [orders, setOrders] = useState([]);
   const [prodCache, setProdCache] = useState({}); // productId -> { thumbUrls, imageUrls, mainImageIndex }
   const [loading, setLoading] = useState(true);
@@ -160,15 +162,15 @@ export default function Orders() {
                 <ul className="mt-3 list-disc ml-5">
                   {(o.items || []).map((it, i) => (
                     <li key={i}>
-                      {it.title}, {formatSats(it.priceSats)} sats
+                      {it.title}, {component(o,i,it.priceSats*(it.qty||1),lang)}
                     </li>
                   ))}
                 </ul>
 
                 {/* Totals (kept) */}
                 <div className="mt-3 text-sm text-white/70">
-                  {methodLabel(o)} · <span className="font-semibold">{paymentTotal(o)}</span>
-                  {nonBitcoin(o) && <p>Amounts in sats are reference values only.</p>}
+                  {methodLabel(o)} · <span className="font-semibold">{paymentTotal(o,lang)}</span>
+                  {nonBitcoin(o) && <p>{lang==="it"?"Subtotale":"Subtotal"} · {component(o,"subtotal",o.subtotalSats,lang)} · {lang==="it"?"Spedizione":"Shipping"} · {component(o,"shipping",o.shippingSats,lang)}</p>}
                 </div>
 
                 {/* Notes (kept) */}

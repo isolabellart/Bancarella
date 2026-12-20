@@ -58,6 +58,7 @@ export default function Analytics() {
   return (
     <section className="bc-safe">
       <h1>{t("Statistiche", "Analytics")}</h1>
+      <h2>{t("Cosa interessa a chi visita il negozio?","What draws attention in your shop?")}</h2>
       <p>
         {t(
           "Solo nel tuo negozio, dopo il consenso del visitatore. Nessun identificativo persistente. Le visualizzazioni non sono visitatori unici.",
@@ -72,26 +73,6 @@ export default function Analytics() {
           )}
         </p>
       )}
-      <label>
-        <input
-          disabled={data.excluded}
-          type="checkbox"
-          checked={!!policy.enabled}
-          onChange={(e) => save(e.target.checked, policy.days)}
-        />{" "}
-        {t("Attiva statistiche locali", "Enable local analytics")}
-      </label>
-      <label>
-        {t("Conservazione in giorni", "Retention in days")}
-        <select
-          value={policy.days}
-          onChange={(e) => save(!!policy.enabled, Number(e.target.value))}
-        >
-          {[30, 90, 365, 730].map((v) => (
-            <option key={v} value={v}>{v}</option>
-          ))}
-        </select>
-      </label>
       <div className="bc-actions">
         {[1, 7, 30, 90, 365].map((n) => (
           <button
@@ -127,29 +108,35 @@ export default function Analytics() {
             {t("Visualizzazioni", "Views")} ·{" "}
             {pages.reduce((n, r) => n + r.n, 0)}
           </h2>
+          <div className="report-cards">
+            {[[t("Schede aperte","Product views"),"views"],[t("Ingrandimenti","Zooms"),"zoom"],[t("Aggiunte al carrello","Added to cart"),"additions"]].map(([label,k])=><div key={k}>{label}<strong>{products.reduce((n,r)=>n+r[k],0)}</strong></div>)}
+          </div>
+          <small>{t("Azioni sui prodotti in classifica. Un’aggiunta al carrello non indica un acquisto.","Actions on ranked products. Adding to the cart does not mean an order was placed.")}</small>
           {!days.length && (
             <p>
               {t(
-                "Nessuna visita misurata nel periodo.",
+                "Nessuna visualizzazione misurata nel periodo.",
                 "No recorded views for this period.",
               )}
             </p>
           )}
           {data.demo && <p>{t("Campione sintetico · UTC","Synthetic sample · UTC")}</p>}
+          {!!days.length && <p>{t("Pagine viste al giorno","Daily page views")} · UTC · {t("Massimo","Maximum")} {max}</p>}
           {days.length>0 && <div style={{display:"flex",gap:1,height:125,alignItems:"end",marginBlock:16}} aria-hidden="true">
             {days.map(r=><div key={r.label} title={r.label+" · "+r.n} style={{flex:1,height:100*r.n/max+"%",background:"#eb8b38",borderRadius:"3px 3px 0 0"}}/>)}
           </div>}
-          <details><summary>{t("Dettaglio giornaliero","Daily breakdown")}</summary>
+          {!!days.length&&<div style={{display:"flex",justifyContent:"space-between"}}><small>{days[0].label}</small><small>{days.at(-1).label}</small></div>}
+          <details><summary>{t("Dettaglio giornaliero, pagine, provenienza e dispositivi","Daily details, pages, sources and devices")}</summary>
           {days.map((r) => (
             <p key={r.label}>
               {r.label} <meter value={r.n} max={max} /> {r.n}
             </p>
           ))}
-          </details>
           {[pages, data.sources, data.devices].map((rows, i) => (
-            <p key={i}>{rows.map((r) => r.label + " · " + r.n).join(" / ")}</p>
+            <p key={i}><b>{[t("Pagine","Pages"),t("Provenienza","Sources"),t("Dispositivi","Devices")][i]}</b> · {rows.map((r) => r.label + " · " + r.n).join(" / ")}</p>
           ))}
-          <h2>{t("Prodotti", "Products")}</h2>
+          </details>
+          <h2>{t("Prodotti più visti", "Most viewed products")}</h2>
           <label>
             {t("Stato", "Status")}
             <select value={filter} onChange={(e) => select(e.target.value)}>
@@ -166,13 +153,14 @@ export default function Analytics() {
               ))}
             </select>
           </label>
+          {!products.some(p=>!filter||(p.hidden?"hidden":p.artworkStatus)===filter)&&<p>{t("Nessun prodotto con questi criteri.","No matching products.")}</p>}
           {products
             .filter(
               (p) =>
                 !filter || (p.hidden ? "hidden" : p.artworkStatus) === filter,
             )
             .map((p) => (
-              <p key={p.id}>
+              <p key={p.id} className="report-product">
                 {p.title && !p.hidden && (
                   <img
                     loading="lazy"
@@ -188,12 +176,34 @@ export default function Analytics() {
             ))}
           <a
             download
-            href={"/api/admin/analytics?csv=1&from=" + from + "&to=" + to}
+            href={"/api/admin/analytics?csv=1&from=" + from + "&to=" + to + "&status="+encodeURIComponent(filter)}
           >
             {t("Scarica classifica CSV", "Download ranking CSV")}
           </a>
         </>
       )}
+      <details><summary>{t("Raccolta e conservazione dei dati","Collection and retention")}</summary>
+      <label>
+        <input
+          disabled={data.excluded}
+          type="checkbox"
+          checked={!!policy.enabled}
+          onChange={(e) => save(e.target.checked, policy.days)}
+        />{" "}
+        {t("Attiva statistiche locali", "Enable local analytics")}
+      </label>
+      <label>
+        {t("Conservazione in giorni", "Retention in days")}
+        <select
+          value={policy.days}
+          onChange={(e) => save(!!policy.enabled, Number(e.target.value))}
+        >
+          {[30, 90, 365, 730].map((v) => (
+            <option key={v} value={v}>{v}</option>
+          ))}
+        </select>
+      </label>
+      </details>
       <Participation />
     </section>
   );
