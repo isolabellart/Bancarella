@@ -1,3 +1,4 @@
+import {nonBitcoin,methodLabel,paymentTotal} from "../utils/orderPayment.js";
 import React, { useEffect, useMemo, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import api, { absoluteApiUrl } from "../services/api.js";
@@ -59,6 +60,7 @@ export default function Paid() {
     () => String(order?.paymentMethod || "lightning").toLowerCase(),
     [order?.paymentMethod]
   );
+  const externalPayment = nonBitcoin(order);
   const isLightning = paymentMethod === "lightning";
   const isOnchain = paymentMethod === "onchain";
   const unsupportedOnchain = isOnchain &&
@@ -158,7 +160,7 @@ export default function Paid() {
   }, [hash, demoStatus]);
 
   useEffect(() => {
-    if (PREVIEW_MODE) return;
+    if (PREVIEW_MODE || externalPayment) return;
     const hashRef = order?.paymentHash;
     const swapRef = order?.onchainId || order?.onchainSwapId || order?.boltzSwapId;
     if (!order || !isPendingLike || unsupportedOnchain) return;
@@ -191,7 +193,7 @@ export default function Paid() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [order?.id, order?.paymentHash, order?.onchainId, order?.onchainSwapId, order?.boltzSwapId, isOnchain, isPendingLike, statusUpper, unsupportedOnchain]);
+  }, [order?.id, order?.paymentHash, order?.onchainId, order?.onchainSwapId, order?.boltzSwapId, isOnchain, isPendingLike, statusUpper, unsupportedOnchain, externalPayment]);
 
   const storeDate = useMemo(() => {
     if (!order?.createdAt) return "";
@@ -386,7 +388,8 @@ export default function Paid() {
           </div>
         </div>
 
-        {isPendingLike && (
+        {isPendingLike && externalPayment && <p role="status">{tx("Waiting for provider confirmation. Do not pay again while this order is pending.","In attesa della conferma del fornitore. Non pagare nuovamente mentre l’ordine è in attesa.")}</p>}
+        {isPendingLike && !externalPayment && (
           <div className="rounded-3xl p-6 md:p-7 bg-slate-900 ring-1 ring-white/10">
             <div className="flex flex-wrap items-start gap-3">
               <div className="flex-1 min-w-[240px]">
@@ -554,6 +557,7 @@ export default function Paid() {
                 })}
               </ul>
 
+              <p>{methodLabel(order,language)}{externalPayment&&" · "+tx("Sats are reference values only","I sats sono solo valori di riferimento")}</p>
               {/* Totals */}
               <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10">
@@ -572,7 +576,7 @@ export default function Paid() {
                 </div>
                 <div className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10">
                   <div className="text-white/70 text-sm">{tx("Total", "Totale")}</div>
-                  <div className="font-semibold">{formatSats(order.totalSats)} sats</div>
+                  <div className="font-semibold">{paymentTotal(order,language)}</div>
                 </div>
               </div>
 

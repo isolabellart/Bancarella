@@ -1,3 +1,4 @@
+import {nonBitcoin,methodLabel,paymentTotal} from "../utils/orderPayment.js";
 import React, { useEffect, useMemo, useState } from "react";
 import api from "../services/api.js";
 import { formatSats } from "../utils/format.js";
@@ -130,7 +131,7 @@ export default function Orders() {
               {LABEL[o.status] || o.status}
             </div>
             <div className="ml-auto text-sm text-white/70">{new Date(o.createdAt).toLocaleString()}</div>
-            <strong>{formatSats(o.totalSats)} sats</strong>
+            <strong>{methodLabel(o)} · {paymentTotal(o)}</strong>
           </summary>
 
           <div className="mt-3 grid md:grid-cols-3 gap-3">
@@ -232,16 +233,17 @@ export default function Orders() {
             )}
           </div>
 
+          {nonBitcoin(o) && <p>{t("Valori in sats di riferimento, non incasso Bitcoin.", "Reference values in sats, not Bitcoin received.")}</p>}
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <div>{t("Subtotale", "Subtotal")}: {formatSats(o.subtotalSats)} sats</div>
             <div>{t("Spedizione", "Shipping")}: {formatSats(o.shippingSats)} sats</div>
-            <div className="font-semibold">{t("Totale", "Total")}: {formatSats(o.totalSats)} sats</div>
+            <div className="font-semibold">{t("Totale", "Total")}: {paymentTotal(o)}</div>
           </div>
 
           <div className="mt-3 grid gap-2 text-sm">
             <div>
               {t("Metodo di pagamento", "Payment method")}:{" "}
-              <span className="font-semibold">{o.paymentMethod || "lightning"}</span>
+              <span className="font-semibold">{methodLabel(o)}</span>
             </div>
             {(o.status === "PAID" || o.status === "PREPARATION" || o.status === "SHIPPED") && o.paymentHash ? (
               <div>

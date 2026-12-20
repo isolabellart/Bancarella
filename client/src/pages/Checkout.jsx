@@ -39,7 +39,15 @@ export default function Checkout() {
   const { language } = useStorefrontLanguage();
   const tx = useCallback((en, it) => language === "it" ? it : en, [language]);
   const { items, clear, subtotal } = useCart();
-  const { settings: remoteSettings } = useSettings();
+  const { settings: remoteSettings, refresh: refreshSettings } = useSettings();
+  useEffect(() => {
+    if (!PREVIEW_MODE || studio) {
+      refreshSettings();
+      const refresh = () => refreshSettings();
+      window.addEventListener("focus", refresh);
+      return () => window.removeEventListener("focus", refresh);
+    }
+  }, [refreshSettings]);
   const [paymentConfig, setPaymentConfig] = useState({ onchainEnabled: true, onchainMinSats: 0 });
   const [form, setForm] = useState({
     name: "",
@@ -58,7 +66,7 @@ export default function Checkout() {
   const [paymentMethod, setPaymentMethod] = useState("lightning");
   const options=remoteSettings?.paymentOptions;
   const mode=options?.mode || "bitcoin";
-  useEffect(()=>{setPaymentMethod(mode==="fiat"?"fiat":"lightning")},[mode]);
+  useEffect(()=>{setPaymentMethod(method=>mode==="fiat"?"fiat":mode==="bitcoin"&&method==="fiat"?"lightning":method)},[mode]);
   const attempt=useRef({});
   const [shippingReview,setShippingReview]=useState(null);
   const shippingKey=JSON.stringify([form.country,items.map(i=>[i.product.id,i.qty])]);
@@ -341,7 +349,7 @@ export default function Checkout() {
         <div className="checkout-form-panel bc-checkout-receipt" role="status">
           <p>{tx("PREVIEW — SIMULATION ONLY", "ANTEPRIMA — SOLO SIMULAZIONE")}</p>
           <h1>{tx("Test payment completed", "Pagamento di prova completato")}</h1>
-          <p>{formatSats(previewReceipt.total)} sats</p>
+          <p>{previewReceipt.paymentDetails?.minor != null ? new Intl.NumberFormat(language,{style:"currency",currency:previewReceipt.paymentDetails.currency}).format(previewReceipt.paymentDetails.minor/100) : formatSats(previewReceipt.total)+" sats"}</p>
           <p>{previewReceipt.method === "fiat" ? "Fiat · Studio" : previewReceipt.method === "onchain" ? "Bitcoin" : "Lightning"}</p>
           <p>{studio ? tx("Saved locally · ","Salvato in locale · ")+previewReceipt.orderId : tx("No money transferred. No order created.", "Nessun trasferimento di denaro. Nessun ordine creato.")}</p>
           <button
@@ -665,11 +673,11 @@ export default function Checkout() {
             <span>03</span>
             <div>
               <h2>{tx("Payment method", "Metodo di pagamento")}</h2>
-              <p>{mode==="bitcoin"?tx("Choose your Bitcoin payment method.", "Scegli come pagare in Bitcoin."):tx("Choose a test method","Scegli un metodo di prova")}</p>
+              <p>{mode==="bitcoin"?tx("Choose your Bitcoin payment method.", "Scegli come pagare in Bitcoin."):mode==="fiat"?tx("This shop currently accepts card only.","Questo negozio attualmente accetta solo carte."):tx("Choose Bitcoin or card.","Scegli Bitcoin o carta.")}</p>
             </div>
           </div>
           <div className="checkout-methods">
-            {mode!=="bitcoin" && <button type="button" className={"checkout-method "+(paymentMethod==="fiat"?"active":"")} aria-pressed={paymentMethod==="fiat"} onClick={()=>changePaymentMethod("fiat")}>{fiatLabel} · {studio?"Studio":options.live?tx("Card","Carta"):tx("Test card","Carta di prova")}</button>}
+            {mode!=="bitcoin" && <button type="button" className={"checkout-method "+(paymentMethod==="fiat"?"active":"")} aria-pressed={paymentMethod==="fiat"} onClick={()=>changePaymentMethod("fiat")}>{fiatLabel} · {studio?tx("Test card · Studio","Carta di prova · Studio"):options.live?tx("Card","Carta"):tx("Test card","Carta di prova")}</button>}
             {mode!=="fiat" && <>
             <button
               type="button"

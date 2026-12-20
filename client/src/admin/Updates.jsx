@@ -119,6 +119,7 @@ export default function Updates({ extensions = false }) {
       </p>
       {info && (
         <>
+          {!extensions && <p className="font-semibold">{t("Edizione installata", "Installed edition")} · {info.edition}</p>}
           <h2>
             {extensions
               ? t("Lista di imballaggio", "Packing list")
@@ -168,8 +169,8 @@ export default function Updates({ extensions = false }) {
           {!info.available ? (
             <p>
               {t(
-                "Installazione disabilitata. Mancano le chiavi ufficiali o l’ambiente non è compatibile.",
-                "Installation disabled. Trusted keys are missing or this environment is incompatible.",
+                "Canale di produzione disattivato o non configurato. Mancano le chiavi ufficiali o l’ambiente non è compatibile.",
+                "Production channel disabled or not configured. Trusted keys are missing or this environment is incompatible.",
               )}
             </p>
           ) : (

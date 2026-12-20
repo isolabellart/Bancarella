@@ -1,6 +1,7 @@
 import React, { Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import "./fonts.css";
 import "./index.css";
 import "./admin/admin.css";
 import App from "./App.jsx";

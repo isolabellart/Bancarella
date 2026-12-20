@@ -88,7 +88,7 @@ export default function Analytics() {
           onChange={(e) => save(!!policy.enabled, Number(e.target.value))}
         >
           {[30, 90, 365, 730].map((v) => (
-            <option key={v} value={v}>{t(...({for_sale:["In vendita","For sale"],sold:["Venduto","Sold"],gifted:["Regalato","Gifted"],personal_collection:["Collezione personale","Personal collection"],unclassified:["Non classificato","Unclassified"],hidden:["Nascosto","Hidden"]})[v])}</option>
+            <option key={v} value={v}>{v}</option>
           ))}
         </select>
       </label>
@@ -162,7 +162,7 @@ export default function Analytics() {
                 "unclassified",
                 "hidden",
               ].map((v) => (
-                <option key={v}>{v}</option>
+                <option key={v} value={v}>{t(...({for_sale:["In vendita","For sale"],sold:["Venduto","Sold"],gifted:["Regalato","Gifted"],personal_collection:["Collezione personale","Personal collection"],unclassified:["Non classificato","Unclassified"],hidden:["Nascosto","Hidden"]})[v])}</option>
               ))}
             </select>
           </label>

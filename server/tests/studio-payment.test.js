@@ -1,0 +1,20 @@
+import {it,expect} from "vitest";
+import {freshDb} from "./helpers.js";
+import {studioOrders} from "../studio-orders.js";
+it("records an immutable simulated fiat quote with one allocation and no external notification",async()=>{
+ const {db,Products,Orders}=await freshDb();
+ const p=Products.create({title:"Synthetic",images:[],priceSats:15000,isUnique:true});
+ const studio=studioOrders(db,Orders),key={token:"fixture",digest:"one"};
+ const payload={items:[{productId:p.id,qty:1}],subtotalSats:15000,shippingSats:0,totalSats:15000,paymentMethod:"fiat"};
+ expect(()=>studio.pay(key,payload,{minor:0,currency:"EUR"})).toThrow();
+ expect(Products.get(p.id).artworkStatus).toBe("for_sale");
+ const paid=studio.pay(key,payload,{minor:1170,currency:"EUR"});
+ expect(paid).toMatchObject({status:"PAID",paymentMethod:"fiat"});
+ expect(studio.details(paid)).toMatchObject({minor:1170,currency:"EUR",simulation:true});
+ expect(studio.pay(key,payload,{minor:1300,currency:"EUR"}).id).toBe(paid.id);
+ expect(studio.details(studio.lookup(key))).toMatchObject({minor:1170});
+ expect(()=>studio.pay({...key,digest:"different"},payload,{minor:1170,currency:"EUR"})).toThrow();
+ expect(Products.get(p.id).artworkStatus).toBe("sold");
+ expect(db.prepare("SELECT count(*) FROM payment_receipts").pluck().get()).toBe(1);
+ expect(db.prepare("SELECT count(*) FROM studio_outbox").pluck().get()).toBe(3);
+});

@@ -5,7 +5,9 @@ export function studioOrders(db, Orders) {
     token TEXT PRIMARY KEY, digest TEXT NOT NULL, orderId TEXT UNIQUE REFERENCES orders(id));
     CREATE TABLE IF NOT EXISTS studio_outbox(
       orderId TEXT REFERENCES orders(id), status TEXT, channel TEXT,
-      PRIMARY KEY(orderId,status,channel));`);
+      PRIMARY KEY(orderId,status,channel));
+    CREATE TABLE IF NOT EXISTS studio_payment_details(
+      orderId TEXT PRIMARY KEY REFERENCES orders(id), minor INTEGER NOT NULL, currency TEXT NOT NULL);`);
   function record(order) {
     for (const channel of ["email","nostr","ntfy"])
       db.prepare("INSERT OR IGNORE INTO studio_outbox VALUES(?,?,?)").run(order.id, order.status, channel);
@@ -22,11 +24,16 @@ export function studioOrders(db, Orders) {
     if (!/^[a-f0-9-]{36}$/.test(token||"")) throw Error("Missing request ID");
     return {token,digest:createHash("sha256").update(JSON.stringify([req.session.cid,req.body])).digest("hex")};
   }
-  const pay=db.transaction((key, payload)=>{
+  const details=order=>order.paymentMethod==="fiat"?{method:"Fiat · Studio",simulation:true,...db.prepare("SELECT minor,currency FROM studio_payment_details WHERE orderId=?").get(order.id)}:null;
+  const pay=db.transaction((key, payload, payment)=>{
     const existing=lookup(key);
     if (existing) return existing;
     const hash="studio-"+randomUUID();
     const order=Orders.reserve({...payload,paymentHash:hash});
+    if(payload.paymentMethod==="fiat"){
+      if(!Number.isSafeInteger(payment?.minor)||payment.minor<=0||payment.currency!=="EUR")throw Error("Invalid simulated quote");
+      db.prepare("INSERT INTO studio_payment_details VALUES(?,?,?)").run(order.id,payment.minor,payment.currency);
+    }
     const result=Orders.markPaidByHash(hash);
     if (result?.status!=="PAID" || result.id!==order.id) throw Error("Settlement refused");
     db.prepare("INSERT INTO studio_requests VALUES(?,?,?)").run(key.token,key.digest,result.id);
@@ -39,5 +46,5 @@ export function studioOrders(db, Orders) {
     if(!["PAID","PREPARATION"].includes(current.status)||!["PREPARATION","SHIPPED"].includes(status)) throw Error("Invalid transition");
     return record(Orders.setStatus(id,status,extras));
   });
-  return {request,lookup,pay:pay.immediate,advance:advance.immediate};
+  return {request,lookup,details,pay:pay.immediate,advance:advance.immediate};
 }

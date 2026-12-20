@@ -1,3 +1,4 @@
+import {externalPaymentSummary} from "./payment-display.js";
 // server/email.js
 // ESM module: SMTP send + optional IMAP "Save to Sent"
 // Keeps best-effort idempotency to avoid double-sending the same status.
@@ -97,17 +98,20 @@ function makeContext(order, status, s) {
   };
 }
 
-function buildBodies(order, status, s) {
+export function buildBodies(order, status, s) {
   // Render from customizable templates in Settings (DB); transport is env-based
   const ctx = makeContext(order, status, s);
 
   const subjTpl = s[`notifyEmailSubject_${String(status).toUpperCase()}`] || `[{{storeName}}] Order {{orderId}}, {{statusLabel}}`;
   const bodyTpl = s[`notifyEmailBody_${String(status).toUpperCase()}`];
 
-  const subject = renderTemplate(subjTpl, ctx);
+  const external=externalPaymentSummary(order);
+  const subject = external ? `[${ctx.storeName}] Order ${order.id}, ${ctx.statusLabel}` : renderTemplate(subjTpl, ctx);
 
   let text;
-  if (bodyTpl && bodyTpl.trim()) {
+  if (external) {
+    text = [`${ctx.storeName}, Order ${order.id}`,`Status: ${ctx.statusLabel}`,`Payment method and total: ${external}`,...(String(status).toUpperCase()==="SHIPPED"?[`Courier: ${ctx.courier || "-"}`,`Tracking: ${ctx.tracking || "-"}`]:[])].join("\n");
+  } else if (bodyTpl && bodyTpl.trim()) {
     text = renderTemplate(bodyTpl, ctx);
   } else {
     // Fallback to legacy content (kept intact)
