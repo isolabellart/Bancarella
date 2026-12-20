@@ -10,7 +10,8 @@ export function digitalTables(db) {
    UNIQUE(title,version));
  CREATE TABLE IF NOT EXISTS digital_purchases(
    orderId TEXT PRIMARY KEY REFERENCES orders(id), asset TEXT NOT NULL REFERENCES digital_assets(id),
-   granted INTEGER, token TEXT, expires INTEGER, downloads INTEGER DEFAULT 0)`);
+   granted INTEGER, token TEXT, expires INTEGER, downloads INTEGER DEFAULT 0);
+ CREATE TABLE IF NOT EXISTS digital_catalog_states(asset TEXT PRIMARY KEY REFERENCES digital_assets(id) ON DELETE CASCADE, state TEXT NOT NULL)`);
 }
 export function registerDigital(
   app,
@@ -29,6 +30,19 @@ export function registerDigital(
   // Edition-specific private files never belong to the public digital catalog.
   const catalog = app.locals.catalogAssetPredicate || "1";
   const metadata = "id,title,version,sats,hash,length(content) bytes,active";
+  const adminMetadata = metadata + ",COALESCE((SELECT state FROM digital_catalog_states WHERE asset=digital_assets.id),CASE WHEN active=1 THEN 'active' ELSE 'inactive' END) state,EXISTS(SELECT 1 FROM digital_purchases WHERE asset=digital_assets.id) protected";
+  const setState = db.prepare("INSERT INTO digital_catalog_states(asset,state) VALUES(?,?) ON CONFLICT(asset) DO UPDATE SET state=excluded.state");
+  const lookup = db.prepare("SELECT "+adminMetadata+" FROM digital_assets WHERE id=? AND "+catalog);
+  const fail = (res,status,code) => res.status(status).json({code});
+  function valid(title,version,sats) {
+    return typeof title==="string" && title.trim() && title.length<=100 &&
+      typeof version==="string" && /^[-.\w]{1,30}$/.test(version) &&
+      Number.isSafeInteger(sats) && sats>=1 && sats<=2100000000000000;
+  }
+  function saveError(res,error) {
+    if (error.code==="SQLITE_CONSTRAINT_UNIQUE") return fail(res,409,"DUPLICATE_VERSION");
+    return fail(res,500,"SAVE_FAILED");
+  }
   const opts = (req, res, next) => {
     res.set({
       "Cache-Control": "no-store",
@@ -57,7 +71,7 @@ export function registerDigital(
       enabled,
       assets: db
         .prepare(
-          "SELECT " + metadata + " FROM digital_assets WHERE "+catalog+" ORDER BY created DESC",
+          "SELECT " + adminMetadata + " FROM digital_assets WHERE "+catalog+" ORDER BY created DESC",
         )
         .all(),
     }),
@@ -74,21 +88,12 @@ export function registerDigital(
     (req, res) => {
       const { title, version, price } = req.query,
         sats = Number(price);
-      if (
-        typeof title !== "string" ||
-        !title.trim() ||
-        title.length > 100 ||
-        typeof version !== "string" ||
-        !/^[-.\w]{1,30}$/.test(version) ||
-        !Number.isSafeInteger(sats) ||
-        sats < 1 ||
-        sats > 2100000000000000 ||
-        !Buffer.isBuffer(req.body) ||
-        !req.body.length
-      )
-        return res.sendStatus(400);
+      if (!valid(title,version,sats)) return fail(res,400,"INVALID_METADATA");
+      if (!Buffer.isBuffer(req.body) || !req.body.length || req.body.length>8388608)
+        return fail(res,400,"FILE_SIZE");
       const id = randomUUID();
       try {
+        db.transaction(() => {
         db.prepare(
           "INSERT INTO digital_assets(id,title,version,sats,hash,content,created,active) VALUES(?,?,?,?,?,?,?,0)",
         ).run(
@@ -100,9 +105,11 @@ export function registerDigital(
           req.body,
           Date.now(),
         );
+        setState.run(id,"draft");
+        }).immediate();
         res.json({ id });
-      } catch {
-        res.sendStatus(409);
+      } catch (error) {
+        saveError(res,error);
       }
     },
   );
@@ -112,11 +119,42 @@ export function registerDigital(
       typeof req.body.id !== "string"
     )
       return res.sendStatus(400);
-    if (!db.prepare("UPDATE digital_assets SET active=? WHERE id=? AND "+catalog).run(
-      +req.body.active,
-      req.body.id,
-    ).changes) return res.sendStatus(404);
-    res.json({ ok: true });
+    const result=db.transaction(() => {
+      if (!lookup.get(req.body.id)) return false;
+      db.prepare("UPDATE digital_assets SET active=? WHERE id=?").run(+req.body.active,req.body.id);
+      setState.run(req.body.id,req.body.active?"active":"withdrawn");
+      return true;
+    }).immediate();
+    if (!result) return fail(res,404,"NOT_FOUND");
+    res.json({ok:true});
+  });
+  app.post(path+"/manage",requireAdmin,security.csrf,(req,res) => {
+    const {id,action,title,version,sats}=req.body||{};
+    if (typeof id!=="string" || !["edit","archive","delete"].includes(action))
+      return fail(res,400,"INVALID_METADATA");
+    try {
+      const result=db.transaction(() => {
+        const item=lookup.get(id);
+        if (!item) return "NOT_FOUND";
+        if (action==="edit") {
+          if (!valid(title,version,sats)) return "INVALID_METADATA";
+          if (item.protected && (title.trim()!==item.title || version!==item.version))
+            return "HAS_ORDERS";
+          db.prepare("UPDATE digital_assets SET title=?,version=?,sats=? WHERE id=?").run(title.trim(),version,sats,id);
+        } else if (action==="archive") {
+          db.prepare("UPDATE digital_assets SET active=0 WHERE id=?").run(id);
+          setState.run(id,"archived");
+        } else {
+          if (item.protected) return "HAS_ORDERS";
+          if (item.active) return "ACTIVE";
+          db.prepare("DELETE FROM digital_catalog_states WHERE asset=?").run(id);
+          db.prepare("DELETE FROM digital_assets WHERE id=?").run(id);
+        }
+        return null;
+      }).immediate();
+      if (result) return fail(res,result==="NOT_FOUND"?404:result==="INVALID_METADATA"?400:409,result);
+      res.json({ok:true});
+    } catch(error) { return saveError(res,error); }
   });
   app.get(pub, opts, (req, res) => {
     const assets = enabled

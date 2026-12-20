@@ -7,6 +7,7 @@ import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {build} from "vite";
 import assert from "node:assert/strict";
+import sharp from "../server/node_modules/sharp/dist/index.mjs";
 import {edition} from "../server/edition.js";
 assert.equal(edition,"Bancarella");
 process.umask(0o077);
@@ -38,34 +39,57 @@ try{
  data["/nostr/me"]={loggedIn:false};
  data["/public/nostr-testimonials"]={testimonials:[]};
  data["/public/preview-comments-settings"]={enabled:false};
+ // These are actual Studio-supported settings, not new navigation or layout.
+ Object.assign(settings,{displayFont:"space-grotesk",bodyFont:"dm-sans",atelier:{fonts:true,theme:"dark",accent:"#f7931a",
+  menu:["home","gallery","about","commissions","search","shipping","testimonials","thoughts"].map(id=>({id,hidden:["commissions","testimonials","thoughts"].includes(id)})),
+  copy:{en:{gallery:"Catalogue",about:"About",selected:"Featured products",searchHint:"Search by product name…",galleryTitle:"Catalogue",gallerySubtitle:"Explore the sample shop",purchaseArtworkLabel:"Add to cart"},
+        it:{gallery:"Catalogo",about:"Chi siamo",selected:"Prodotti in evidenza",searchHint:"Cerca per nome del prodotto…",galleryTitle:"Catalogo",gallerySubtitle:"Esplora il negozio dimostrativo",purchaseArtworkLabel:"Aggiungi al carrello"}}},
+  heroEyebrow:"Independent commerce · Bitcoin",heroEyebrowIt:"Commercio indipendente · Bitcoin",heroDescription:"An independent online shop, powered by Bitcoin. Explore a sample catalogue built with Bancarella.",
+  heroDescriptionIt:"Un negozio indipendente, alimentato da Bitcoin. Esplora il catalogo dimostrativo creato con Bancarella.",
+  heroPrimaryCtaLabel:"Explore catalogue",heroPrimaryCtaLabelIt:"Esplora il catalogo",heroPrimaryCtaHref:"/gallery",
+  heroSecondaryCtaLabel:"About Bancarella",heroSecondaryCtaLabelIt:"Scopri Bancarella",heroSecondaryCtaHref:"/about",
+  heroPhotoCaption:"Independent commerce",heroPhotoCaptionIt:"Commercio indipendente",
+  manifestoQuote:"Your shop. Your Bitcoin. Your freedom.",manifestoQuoteIt:"Il tuo negozio. I tuoi Bitcoin. La tua libertà.",
+  aboutTitle:"About Bancarella",aboutTitleIt:"Scopri Bancarella",aboutEyebrow:"Independent commerce",aboutEyebrowIt:"Commercio indipendente",
+  aboutNoteHeading:"A shop of your own",aboutNoteHeadingIt:"Un negozio tutto tuo",
+  aboutBody:"A fictional catalogue demonstrating the existing free Bitcoin-only storefront. No items are for sale in this demo.",
+  aboutBodyIt:"Un catalogo immaginario che mostra la vetrina gratuita Bitcoin-only. Nessun articolo è realmente in vendita."});
+ const uri=bytes=>"data:image/webp;base64,"+bytes.toString("base64");
+ const asset=name=>fs.readFileSync(join(root,"demo-assets",name+".webp"));
+ settings.coverPhoto=uri(asset("hero"));
  const products=await (await get("/api/products")).json();
- assert(products.length>0&&products.every(p=>/^Demo 0[1-7]$/.test(p.title)&&!p.hidden));
+ assert(products.length===7&&products.every(p=>/^Demo 0[1-7]$/.test(p.title)&&!p.hidden));
+ const examples=[
+  ["Notebook · Orange","Agenda con copertina in tela","Clothbound notebook","notebook",18000,"for_sale"],
+  ["Leather wallet","Portafoglio in pelle","Leather wallet","wallet",38000,"for_sale"],
+  ["Honey & olive oil","Miele e olio d’oliva","Honey and olive oil","food",26000,"for_sale"],
+  ["Ceramic mug","Tazza in ceramica","Handmade stoneware mug","mug",21000,"for_sale"],
+  ["Woven tote","Borsa e accessorio in tessuto","Woven tote and pouch","bag",29000,"for_sale"],
+  ["Terracotta bowl","Ciotola in terracotta","Glazed ceramic bowl","bowl",0,"sold"],
+  ["Notebook · Archive","Agenda della collezione precedente","Previous notebook collection","notebook",0,"personal_collection"]
+ ];
  data["/products"]=products;
- for(const p of products){
-  const key="/products/"+p.id;
+ for(const [i,p] of products.entries()){
+  const [title,it,en,name,price,artworkStatus]=examples[i],key="/products/"+p.id;
   const detail=await (await get("/api"+key+"?images=urls")).json();
-  const bytes=async url=>{
-   const response=await get(url);
-   const mime=response.headers.get("content-type").split(";")[0];
-   assert(/^image\/(webp|jpeg|png)$/.test(mime));
-   return "data:"+mime+";base64,"+Buffer.from(await response.arrayBuffer()).toString("base64");
-  };
-  const full=await bytes(detail.imageUrls[0]),thumb=await bytes(detail.thumbUrls[0]);
-  if(p===products[0])settings.coverPhoto=full;
-  for(const record of [p,detail])Object.assign(record,{images:[full],mainImageUrl:full,mainImageThumbUrl:thumb,thumbUrls:[thumb],absThumbUrls:[thumb],imageUrls:[full],absImageUrls:[full]});
+  const image=asset(name),thumb=uri(await sharp(image).resize(250).webp({quality:80}).toBuffer()),full=uri(image);
+  const available=artworkStatus==="for_sale";
+  for(const record of [p,detail])Object.assign(record,{title,subtitle:en,subtitleTranslations:{en,it},description:en,descriptionTranslations:{en,it},longDescription:"",artworkStatus,
+   available,isUnique:false,quantityAvailable:available?6:0,maxQuantity:available?6:0,priceSats:available?price:null,
+   showDimensions:false,widthCm:0,heightCm:0,depthCm:0,imageAspectRatio:1,
+   images:[full],mainImageUrl:full,mainImageThumbUrl:thumb,thumbUrls:[thumb],absThumbUrls:[thumb],imageUrls:[full],absImageUrls:[full],zoom:[null]});
   data[key]=detail;
-  const z=detail.zoom?.[0];
-  if(z){
-   assert(/^[a-f0-9-]+$/.test(z.id));
+  // Genuine image pyramid at the available source resolution; no fabricated high-resolution detail.
+  if(i===0||i===1){
+   const z={id:"63"+String(i).padStart(2,"0"),width:512,height:512,maxLevel:9};
+   detail.zoom=[z];p.zoom=[z];
    for(let level=0;level<=z.maxLevel;level++){
-    const span=512*2**(z.maxLevel-level);
-    for(let x=0;x<Math.ceil(z.width/span);x++)for(let y=0;y<Math.ceil(z.height/span);y++){
-     const tile=await get("/api"+key+"/zoom/0/"+[z.id,level,x,y].join("/"));
-     fs.writeFileSync(join(output,[z.id,level,x,y].join("-")+".webp"),Buffer.from(await tile.arrayBuffer()),{flag:"wx"});
-    }
+    const side=2**level;
+    fs.writeFileSync(join(output,[z.id,level,0,0].join("-")+".webp"),await sharp(image).resize(side,side).webp({quality:85}).toBuffer(),{flag:"wx"});
    }
   }
  }
+
 }finally{child.kill();await done;fs.rmSync(home,{recursive:true,force:true})}
 for(const k of Object.keys(process.env))if(!["HOME","PATH","TMPDIR","LANG"].includes(k))delete process.env[k];
 process.env.VITE_PREVIEW_MODE="true";
@@ -89,7 +113,7 @@ await build({root,envDir:false,base:prefix,build:{outDir:output,emptyOutDir:fals
    const all=await snapshot,key=config.url.split("?")[0];
    return {config,status:200,statusText:"OK",headers:{"content-type":"application/json"},data:structuredClone(Object.hasOwn(all,key)?all[key]:{})};
   };`;
-  if(id.endsWith("/src/store/settings.jsx"))return code.replace('if(import.meta.env.VITE_LOCAL_STUDIO==="true")return;', "return;").replace(/const CACHE_KEY = .*;/,'const CACHE_KEY="bc-static-62";');
+  if(id.endsWith("/src/store/settings.jsx"))return code.replace('if(import.meta.env.VITE_LOCAL_STUDIO==="true")return;', "return;").replace(/const CACHE_KEY = .*;/,'const CACHE_KEY="bc-static-63";');
   if(id.endsWith("/src/components/DeepZoom.jsx"))return code.replace('[path,source.id,level,x,y].join("/")','"'+prefix+'"+[source.id,level,x,y].join("-")+".webp"');
  },
  transformIndexHtml(html){return html.replace("Lightning Shop","Bancarella").replace(/<link rel="preconnect"[^>]+>/g,"").replace("<head>",`<head><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src 'none'; form-action 'none'; base-uri 'none'">`)}
