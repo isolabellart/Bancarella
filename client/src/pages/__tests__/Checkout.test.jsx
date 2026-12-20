@@ -40,15 +40,17 @@ vi.mock("../../store/cart.jsx", () => ({
     subtotal: () => 1000
   })
 }));
-vi.mock("../../store/settings.jsx", () => ({
-  useSettings: () => ({
+vi.mock("../../store/settings.jsx", () => {
+  const refresh=vi.fn();
+  return {useSettings: () => ({
+    refresh,
     settings: {
       shippingZones: [],
       nostrRelays: [],
       nostrShopPubkey: "pk"
     }
-  })
-}));
+  })};
+});
 vi.mock("../../components/QR.jsx", () => ({ default: () => <div data-testid="qr" /> }));
 vi.mock("../../components/AsyncButton.jsx", () => ({
   default: ({ children, onClick, className }) => (

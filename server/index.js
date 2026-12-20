@@ -1,3 +1,4 @@
+import {externalPaymentSummary} from "./payment-display.js";
 import {probeRelease} from "./release-health.js";
 import {registerDigital} from "./digital.js";
 import {runtime} from "./runtime-release.js";
@@ -279,8 +280,10 @@ app.use(security.guard);
 if(!PREVIEW_MODE)mountEdition({app,db,security,requireAdmin,Orders,testing:TEST_MODE||trial,pricing:()=>Pricing.snapshot(),
  provider:PAYMENT_PROVIDER,invoice:amount=>createInvoiceSats({amount,memo:"Digital product"}),status:args=>invoiceStatus(args),
  notice:async(o,ch)=>{
-  if(ch==="ntfy")return sendNtfy({key:"paid:"+o.id,title:"Digital order",tags:"bitcoin",body:["Payment received"]});
-  await sendOrderStatusEmail(o,"PAID");
+  const payment=orderPaymentDetails(o);
+  const detail=externalPaymentSummary({...o,paymentDetails:payment});
+  if(ch==="ntfy")return sendNtfy({key:"paid:"+o.id,title:detail?"Order":"Digital order",tags:detail?"receipt":"bitcoin",body:[detail||"Payment received"]});
+  await sendOrderStatusEmail({...o,paymentDetails:payment},"PAID");
   return !!db.prepare("SELECT 1 FROM order_status_emails WHERE orderId=? AND status='PAID' AND state='sent'").get(o.id);
  }
 });
@@ -1001,6 +1004,8 @@ export function orderMessage(order, rawStatus) {
     const s = Settings.getAll();
     const code = String(rawStatus).toUpperCase();
     const ctx = makeNotifyContext(order, code, s);
+    const external=externalPaymentSummary({...order,paymentDetails:orderPaymentDetails(order)});
+    if(external)return [`Order ${order.id}`,`Status: ${code}`,`Payment method and total: ${external}`,...(code==="SHIPPED"?[`Courier: ${ctx.courier||"-"}`,`Tracking: ${ctx.tracking||"-"}`]:[])].join("\n");
 
     // Try template first
     const tplKey = `notifyDmTemplate_${code}`;
@@ -1583,7 +1588,8 @@ const orderFields = [
   "onchainStatus","onchainProvider","onchainTxid","boltzSwapId","boltzStatus","boltzAddress",
   "boltzExpectedAmountSats"
 ];
-const orderView = row => Object.fromEntries(orderFields.map(key=>[key,row[key]]));
+const orderPaymentDetails = row => app.locals.studioOrders?.details(row) || app.locals.orderPaymentDetails?.(row) || null;
+const orderView = row => ({...Object.fromEntries(orderFields.map(key=>[key,row[key]])),paymentDetails:orderPaymentDetails(row)});
 
 // Buyer order history (per session OR Nostr identity)
 app.get("/api/orders/mine", (req, res) => {
@@ -2142,7 +2148,7 @@ app.post("/api/admin/orders/:id/status", requireAdmin, async (req, res) => {
 
     // Email only when the order status actually changes
     if (String(existing.status || "").toUpperCase() !== status) {
-      try { await sendOrderStatusEmail(updated, status); } catch {}
+      try { await sendOrderStatusEmail({...updated,paymentDetails:orderPaymentDetails(updated)}, status); } catch {}
     }
 
     return res.set("Cache-Control","private, no-store").json(orderView(updated));
@@ -2330,7 +2336,7 @@ async function checkoutInvoice(req,res) {
     if(external && !app.locals.externalCheckout)return res.sendStatus(403);
     if(!studio && !external && app.locals.paymentOptions?.()?.mode==="fiat")return res.sendStatus(403);
     if (req.path==="/api/studio/order" && !studio) return res.sendStatus(403);
-    const receipt=o=>res.set("Cache-Control","no-store").json({orderId:o.id,total:o.totalSats,method:o.paymentMethod,status:o.status});
+    const receipt=o=>res.set("Cache-Control","no-store").json({orderId:o.id,total:o.totalSats,method:o.paymentMethod,status:o.status,paymentDetails:orderPaymentDetails(o)});
     let key;
     if(studio){
       key=studio.request(req);
@@ -2434,7 +2440,7 @@ async function checkoutInvoice(req,res) {
       if(req.body.expectedTotal!==total) return res.status(409).json({error:"PRICE_CHANGED"});
       if(paymentMethod==="fiat" && !app.locals.checkStudioAmount?.(total,req.body.expectedMinor))return res.sendStatus(409);
       return receipt(studio.pay(key,{...sanitizedCustomer,clientId:req.session.cid,items:loaded,
-        subtotalSats:subtotal,shippingSats:shipping,totalSats:total,paymentMethod}));
+        subtotalSats:subtotal,shippingSats:shipping,totalSats:total,paymentMethod},paymentMethod==="fiat"?{minor:req.body.expectedMinor,currency:app.locals.paymentOptions().currency}:null));
     }
     if(external) {
       if(req.body.expectedTotal!==total) return res.status(409).json({error:"PRICE_CHANGED"});

@@ -1,3 +1,4 @@
+import {nonBitcoin,methodLabel,paymentTotal} from "../utils/orderPayment.js";
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import api, { absoluteApiUrl } from "../services/api.js";
@@ -166,7 +167,8 @@ export default function Orders() {
 
                 {/* Totals (kept) */}
                 <div className="mt-3 text-sm text-white/70">
-                  Total: <span className="font-semibold">{formatSats(o.totalSats)} sats</span>
+                  {methodLabel(o)} · <span className="font-semibold">{paymentTotal(o)}</span>
+                  {nonBitcoin(o) && <p>Amounts in sats are reference values only.</p>}
                 </div>
 
                 {/* Notes (kept) */}
