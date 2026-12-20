@@ -973,3 +973,22 @@
   .desk-top .wordmark { flex:1 0 100%; margin-right:0; max-width:100%; align-items:flex-start; }
   .desk-top .visit { margin-right:auto; font-size:14px; }
 }
+
+.desk-top .wordmark {align-items:center; flex-direction:row; gap:16px}
+.edition-mark {display:grid;justify-items:center;gap:1px;font:700 13px/1.15 "DM Sans",sans-serif;letter-spacing:-.02em}
+.edition-mark img {width:120px;height:62px;max-width:none;object-fit:cover}
+.desk-top .wordmark .merchant-name {font-size:clamp(16px,1.5vw,21px);min-width:0}
+@media(max-width:640px){
+  .edition-mark span{font-size:12px}
+  .edition-mark img{width:96px;height:50px}
+  .desk-top .wordmark{gap:10px}
+}
+.report-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:12px;margin:14px 0}
+.report-cards>div,.report-product,.bc-manager-record{border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 18%,transparent);padding:14px;border-radius:12px;margin-block:7px}
+.report-cards strong{display:block;font-size:1.65rem;line-height:1.5;font-variant-numeric:tabular-nums}
+.bc-safe summary{cursor:pointer;padding-block:.6rem;font-weight:600}
+.bc-safe details>summary:focus-visible{outline:2px solid currentColor}
+.bc-manager-record code{display:block;font-size:.84em;overflow-wrap:anywhere}
+.report-chart{display:flex;align-items:end;gap:4px;height:92px;border-bottom:1px solid currentColor;margin:12px 0 20px}
+.report-chart div{flex:1;background:#cf7530;border-radius:4px 4px 0 0}
+.bc-safe .bc-actions button[aria-pressed=true],.bc-manager-metrics button[aria-pressed=true]{outline:2px solid #d78842;outline-offset:2px}

@@ -1,4 +1,4 @@
-import {nonBitcoin,methodLabel,paymentTotal} from "../utils/orderPayment.js";
+import {component,nonBitcoin,methodLabel,paymentTotal} from "../utils/orderPayment.js";
 import React, { useEffect, useMemo, useState } from "react";
 import api from "../services/api.js";
 import { formatSats } from "../utils/format.js";
@@ -6,7 +6,7 @@ import AsyncButton from "../components/AsyncButton.jsx";
 import { useAdminI18n } from "./i18n.jsx";
 
 export default function Orders() {
-  const { t } = useAdminI18n();
+  const { t, lang } = useAdminI18n();
   const [filter, setFilter] = useState("all");
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -131,7 +131,7 @@ export default function Orders() {
               {LABEL[o.status] || o.status}
             </div>
             <div className="ml-auto text-sm text-white/70">{new Date(o.createdAt).toLocaleString()}</div>
-            <strong>{methodLabel(o)} · {paymentTotal(o)}</strong>
+            <strong>{methodLabel(o)} · {paymentTotal(o,lang)}</strong>
           </summary>
 
           <div className="mt-3 grid md:grid-cols-3 gap-3">
@@ -140,9 +140,9 @@ export default function Orders() {
               <ul className="list-disc ml-5">
                 {(o.items || []).map((it, i)=>(
                   <li key={i}>
-                    {it.title}, {formatSats(it.priceSats)} sats
+                    {it.title}, {component(o,i,it.priceSats*(it.qty||1),lang)}
                     {Number.isFinite(it.qty) && it.qty > 1 ? (
-                      <span className="text-white/60"> × {it.qty}</span>
+                      <span className="text-white/60"> · {t("Quantità","Qty")} {it.qty}</span>
                     ) : null}
                   </li>
                 ))}
@@ -233,11 +233,11 @@ export default function Orders() {
             )}
           </div>
 
-          {nonBitcoin(o) && <p>{t("Valori in sats di riferimento, non incasso Bitcoin.", "Reference values in sats, not Bitcoin received.")}</p>}
+
           <div className="mt-3 flex flex-wrap items-center gap-3">
-            <div>{t("Subtotale", "Subtotal")}: {formatSats(o.subtotalSats)} sats</div>
-            <div>{t("Spedizione", "Shipping")}: {formatSats(o.shippingSats)} sats</div>
-            <div className="font-semibold">{t("Totale", "Total")}: {paymentTotal(o)}</div>
+            <div>{t("Subtotale", "Subtotal")}: {component(o,"subtotal",o.subtotalSats,lang)}</div>
+            <div>{t("Spedizione", "Shipping")}: {component(o,"shipping",o.shippingSats,lang)}</div>
+            <div className="font-semibold">{t("Totale", "Total")}: {paymentTotal(o,lang)}</div>
           </div>
 
           <div className="mt-3 grid gap-2 text-sm">

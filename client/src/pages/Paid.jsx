@@ -1,4 +1,6 @@
-import {nonBitcoin,methodLabel,paymentTotal} from "../utils/orderPayment.js";
+import {component,nonBitcoin,methodLabel,paymentTotal} from "../utils/orderPayment.js";
+import {useSettings} from "../store/settings.jsx";
+import "./receipt.css";
 import React, { useEffect, useMemo, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import api, { absoluteApiUrl } from "../services/api.js";
@@ -44,6 +46,7 @@ const DEMO_ORDER = {
  *   • Simple status timeline (PAID → PREPARATION → SHIPPED).
  */
 export default function Paid() {
+  const {settings}=useSettings();
   const { hash } = useParams();
   const { language } = useStorefrontLanguage();
   const tx = (en, it) => language === "it" ? it : en;
@@ -328,6 +331,10 @@ export default function Paid() {
         </div>
       )}
       <div className="max-w-4xl mx-auto grid gap-6">
+        <div className="receipt-brand">
+          {(settings?.logoLight||settings?.logo||settings?.logoDark)&&<img alt="" src={settings.logoLight||settings.logo||settings.logoDark}/>}
+          <strong>{settings?.storeName}</strong>
+        </div>
         {/* Header / hero */}
         <div className="rounded-3xl p-6 md:p-8 bg-slate-900 ring-1 ring-white/10 relative overflow-hidden">
           <div className="absolute inset-0 pointer-events-none opacity-20" aria-hidden>
@@ -550,27 +557,27 @@ export default function Paid() {
                         <div className="text-sm text-white/70">Qty: {Math.max(1, Number(it.qty) || 1)}</div>
                       </div>
                       <div className="text-right font-medium">
-                        {formatSats((it.priceSats || 0) * Math.max(1, Number(it.qty) || 1))} sats
+                        {component(order,i,(it.priceSats||0)*Math.max(1,Number(it.qty)||1),language)}
                       </div>
                     </li>
                   );
                 })}
               </ul>
 
-              <p>{methodLabel(order,language)}{externalPayment&&" · "+tx("Sats are reference values only","I sats sono solo valori di riferimento")}</p>
+              <p>{methodLabel(order,language)}</p>
               {/* Totals */}
               <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10">
                   <div className="text-white/70 text-sm">{tx("Subtotal", "Subtotale")}</div>
-                  <div className="font-semibold">{formatSats(order.subtotalSats)} sats</div>
+                  <div className="font-semibold">{component(order,"subtotal",order.subtotalSats,language)}</div>
                 </div>
                 <div className="px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10">
                   <div className="text-white/70 text-sm">{tx("Shipping", "Spedizione")}</div>
                   <div className="text-right">
-                    {Number(order.shippingSats || 0) === 0 ? (
+                    {!externalPayment && Number(order.shippingSats || 0) === 0 ? (
                       <span className="font-semibold uppercase">{tx("FREE", "GRATUITA")}</span>
                     ) : (
-                      <span className="font-semibold">{formatSats(order.shippingSats)} sats</span>
+                      <span className="font-semibold">{component(order,"shipping",order.shippingSats,language)}</span>
                     )}
                   </div>
                 </div>
@@ -621,7 +628,7 @@ export default function Paid() {
         </div>
 
         {/* Timeline / what's next */}
-        <div className="rounded-3xl p-6 md:p-7 bg-slate-900 ring-1 ring-white/10">
+        <div className="receipt-progress rounded-3xl p-6 md:p-7 bg-slate-900 ring-1 ring-white/10">
           <div className="text-lg font-semibold mb-3">{tx("What happens next", "Il percorso del tuo ordine")}</div>
           <div className="grid sm:grid-cols-3 gap-3">
             <div className={`px-4 py-3 rounded-2xl ring-1 ${stepClasses(isPaid)}`}>

@@ -26,6 +26,8 @@ export function registerDigital(
     req.session.nostrPubkey
       ? "nostr:" + req.session.nostrPubkey
       : req.session.cid;
+  // Edition-specific private files never belong to the public digital catalog.
+  const catalog = app.locals.catalogAssetPredicate || "1";
   const metadata = "id,title,version,sats,hash,length(content) bytes,active";
   const opts = (req, res, next) => {
     res.set({
@@ -55,7 +57,7 @@ export function registerDigital(
       enabled,
       assets: db
         .prepare(
-          "SELECT " + metadata + " FROM digital_assets ORDER BY created DESC",
+          "SELECT " + metadata + " FROM digital_assets WHERE "+catalog+" ORDER BY created DESC",
         )
         .all(),
     }),
@@ -88,7 +90,7 @@ export function registerDigital(
       const id = randomUUID();
       try {
         db.prepare(
-          "INSERT INTO digital_assets(id,title,version,sats,hash,content,created) VALUES(?,?,?,?,?,?,?)",
+          "INSERT INTO digital_assets(id,title,version,sats,hash,content,created,active) VALUES(?,?,?,?,?,?,?,0)",
         ).run(
           id,
           title.trim(),
@@ -110,10 +112,10 @@ export function registerDigital(
       typeof req.body.id !== "string"
     )
       return res.sendStatus(400);
-    db.prepare("UPDATE digital_assets SET active=? WHERE id=?").run(
+    if (!db.prepare("UPDATE digital_assets SET active=? WHERE id=? AND "+catalog).run(
       +req.body.active,
       req.body.id,
-    );
+    ).changes) return res.sendStatus(404);
     res.json({ ok: true });
   });
   app.get(pub, opts, (req, res) => {
@@ -122,14 +124,14 @@ export function registerDigital(
           .prepare(
             "SELECT " +
               metadata +
-              " FROM digital_assets WHERE active=1 ORDER BY created DESC",
+              " FROM digital_assets WHERE active=1 AND "+catalog+" ORDER BY created DESC",
           )
           .all()
       : [];
     const rights = db
       .prepare(
         `SELECT d.orderId,a.title,a.version,a.hash FROM digital_purchases d JOIN orders o ON o.id=d.orderId
-     JOIN digital_assets a ON a.id=d.asset WHERE d.granted IS NOT NULL AND o.clientId IN (?,?)`,
+     JOIN digital_assets a ON a.id=d.asset WHERE d.granted IS NOT NULL AND o.clientId IN (?,?) AND d.asset IN (SELECT id FROM digital_assets WHERE ${catalog})`,
       )
       .all(owner(req), req.session.cid);
     res.json({ assets, rights });
@@ -148,7 +150,7 @@ export function registerDigital(
     try {
       const item = db
         .prepare(
-          "SELECT " + metadata + " FROM digital_assets WHERE id=? AND active=1",
+          "SELECT " + metadata + " FROM digital_assets WHERE id=? AND active=1 AND "+catalog,
         )
         .get(asset);
       if (!item || item.sats !== expected) return res.sendStatus(409);
@@ -210,7 +212,7 @@ export function registerDigital(
       !db
         .prepare(
           `UPDATE digital_purchases SET token=?,expires=? WHERE orderId=? AND granted IS NOT NULL
-       AND orderId IN (SELECT id FROM orders WHERE clientId IN (?,?))`,
+       AND asset IN (SELECT id FROM digital_assets WHERE ${catalog}) AND orderId IN (SELECT id FROM orders WHERE clientId IN (?,?))`,
         )
         .run(
           digest(token),
@@ -230,12 +232,12 @@ export function registerDigital(
         const row = db
           .prepare(
             `UPDATE digital_purchases SET downloads=downloads+1,token=NULL,expires=NULL WHERE token=? AND expires>? AND granted IS NOT NULL
-       AND orderId IN (SELECT id FROM orders WHERE clientId IN (?,?)) RETURNING asset`,
+       AND asset IN (SELECT id FROM digital_assets WHERE ${catalog}) AND orderId IN (SELECT id FROM orders WHERE clientId IN (?,?)) RETURNING asset`,
           )
           .get(digest(req.body.token), Date.now(), owner(req), req.session.cid);
         if (!row) return;
         return db
-          .prepare("SELECT hash,content FROM digital_assets WHERE id=?")
+          .prepare("SELECT hash,content FROM digital_assets WHERE id=? AND "+catalog)
           .get(row.asset);
       })
       .immediate();

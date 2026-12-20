@@ -5,6 +5,7 @@ import { useCart } from "../store/cart.jsx";
 import { useStorefrontLanguage } from "../store/storefrontLanguage.jsx";
 import { useSettings } from "../store/settings.jsx";
 import { COUNTRIES } from "../constants/countries.js";
+import { money } from "../utils/orderPayment.js";
 import { formatSats } from "../utils/format.js";
 import api, { API_BASE, absoluteApiUrl } from "../services/api.js";
 import QR from "../components/QR.jsx";
@@ -69,7 +70,7 @@ export default function Checkout() {
   useEffect(()=>{setPaymentMethod(method=>mode==="fiat"?"fiat":mode==="bitcoin"&&method==="fiat"?"lightning":method)},[mode]);
   const attempt=useRef({});
   const [shippingReview,setShippingReview]=useState(null);
-  const shippingKey=JSON.stringify([form.country,items.map(i=>[i.product.id,i.qty])]);
+  const shippingKey=JSON.stringify([form.country,mode,options?.rateMinor,items.map(i=>[i.product.id,i.qty,i.product.priceSats])]);
   useEffect(()=>setShippingReview(null),[shippingKey]);
 
   // Prefill Nostr contact if the user is signed in (non-destructive)
@@ -160,14 +161,14 @@ export default function Checkout() {
   }, [items, form.country, remoteSettings]);
 
   const [serverShipping,setServerShipping]=useState(null);
-  const automaticShipping=!!remoteSettings?.shippingAutomatic&&(!PREVIEW_MODE||studio);
+  const automaticShipping=(!!remoteSettings?.shippingAutomatic||mode!=="bitcoin")&&(!PREVIEW_MODE||studio);
   const [quoteRetry,setQuoteRetry]=useState(0);
   useEffect(()=>{
     if(!automaticShipping||!form.country||!items.length||inv)return;
     let live=true;
     setServerShipping(null);
     api.post("/checkout/shipping-quote",{country:form.country,items:items.map(i=>({productId:i.product.id,qty:i.qty}))})
-      .then(({data})=>{if(live&&Number.isSafeInteger(data.shippingSats)&&data.shippingSats>=0)setServerShipping({key:shippingKey,price:data.shippingSats});else if(live)setServerShipping({key:shippingKey,error:true});})
+      .then(({data})=>{if(live&&Number.isSafeInteger(data.shippingSats)&&data.shippingSats>=0)setServerShipping({key:shippingKey,price:data.shippingSats,breakdown:data.breakdown});else if(live)setServerShipping({key:shippingKey,error:true});})
       .catch(()=>{if(live)setServerShipping({key:shippingKey,error:true});});
     return()=>{live=false};
   },[automaticShipping,shippingKey,quoteRetry,inv]);
@@ -182,8 +183,11 @@ export default function Checkout() {
   const total = shippingUnavailable
     ? subtotalSats
     : subtotalSats+shippingSatsDisplay;
-  const minor=mode!=="bitcoin" && Number.isSafeInteger(options?.rateMinor) && options.rateMinor>0 && Number.isSafeInteger(total) ? Number((BigInt(total)*BigInt(options.rateMinor)+50000000n)/100000000n):null;
-  const fiatLabel=minor===null?"":new Intl.NumberFormat(language,{style:"currency",currency:options.currency}).format(minor/100);
+  const card=paymentMethod==="fiat";
+  const breakdown=authoritative?.breakdown;
+  const minor=breakdown?.minor??null;
+  const fiatLabel=minor===null?"":money(minor,breakdown.currency,language);
+  const amount=(sats,value)=>card?(breakdown?money(value,breakdown.currency,language):"—"):formatSats(sats)+" sats";
   const onchainAllowed =
     paymentConfig?.onchainEnabled !== false &&
     (!paymentConfig?.onchainMinSats || total >= paymentConfig.onchainMinSats);
@@ -447,7 +451,7 @@ export default function Checkout() {
     };
     try {
       if(studio || paymentMethod==="fiat"){
-        const body={...payload,expectedTotal:total,expectedMinor:paymentMethod==="fiat"?minor:null};
+        const body={...payload,expectedTotal:total,expectedBreakdown:card?breakdown:undefined,expectedMinor:paymentMethod==="fiat"?minor:null};
         const fingerprint=JSON.stringify(body);
         if(attempt.current.fingerprint!==fingerprint) attempt.current={fingerprint,key:crypto.randomUUID()};
         const {data}=await api.post(studio?"/studio/order":"/checkout/create-invoice",body,{headers:{"Idempotency-Key":attempt.current.key}});
@@ -470,6 +474,7 @@ export default function Checkout() {
       setShowPay(true);
     } catch (e) {
       const code = e?.response?.data?.error;
+      if(card && (code==="PRICE_CHANGED"||code==="SHIPPING_CHANGED")){setShippingReview(null);setQuoteRetry(n=>n+1);await pricing.review?.().catch(()=>{});return alert(tx("Quote changed. Review the updated amounts.","Preventivo cambiato. Controlla i nuovi importi."))}
       if(code==="SHIPPING_CHANGED"&&Number.isSafeInteger(e.response?.data?.shippingSats)&&e.response.data.shippingSats>=0){
         setShippingReview({key:shippingKey,old:shippingSatsDisplay,price:e.response.data.shippingSats,accepted:false});
         return;
@@ -709,7 +714,7 @@ export default function Checkout() {
           </div>
           <div className="mt-2 text-xs bc-checkout-muted">
             {tx("Lightning payments are usually instant. On-chain payments are monitored automatically until confirmation.", "I pagamenti Lightning sono generalmente immediati. I pagamenti on-chain vengono monitorati automaticamente fino alla conferma.")}
-            {!onchainAllowed && paymentConfig?.onchainMinSats ? (
+            {!card && !onchainAllowed && paymentConfig?.onchainMinSats ? (
               <div className="bc-checkout-warning mt-1">
                 {tx("On-chain available from", "Pagamento on-chain disponibile da")} {formatSats(paymentConfig.onchainMinSats)} sats.
               </div>
@@ -720,7 +725,7 @@ export default function Checkout() {
         {!inv && (
           <AsyncButton
             className="mt-6 pay-now-btn button-dark checkout-submit"
-            disabled={pricing.changes.length>0||shippingPending||quoteWaiting}
+            disabled={pricing.changes.length>0||shippingPending||quoteWaiting||(card&&!minor)}
             onClick={submit}
             busyText={paymentMethod === "onchain" ? tx("Creating on-chain request…", "Creazione richiesta on-chain…") : tx("Creating invoice…", "Creazione fattura…")}
           >
@@ -734,7 +739,7 @@ export default function Checkout() {
         <span className="eyebrow">{tx("Your selection", "La tua selezione")}</span>
           <h2>{tx("Order Summary", "Riepilogo dell’ordine")}</h2>
         <ul className="space-y-3">
-          {items.map((it) => {
+          {items.map((it,index) => {
             const img = absoluteApiUrl(
               it.product.previewImage ||
               it.product.mainImageThumbAbsoluteUrl ||
@@ -765,7 +770,7 @@ export default function Checkout() {
                   <strong>{it.product.title}</strong>
                   {Number.isFinite(it.qty) && it.qty > 1 ? (
                     <div className="bc-checkout-muted text-sm">
-                      {formatSats(it.product.priceSats)} sats × {it.qty}
+                      {amount(it.product.priceSats,breakdown?.lines[index]?.unit)} × {it.qty}
                     </div>
                   ) : null}
                 </div>
@@ -773,12 +778,12 @@ export default function Checkout() {
                   <div className="text-right text-sm bc-checkout-muted">
                     <div>{tx("Qty:", "Qtà:")} {it.qty}</div>
                     <div className="font-semibold">
-                      {formatSats((it.product.priceSats || 0) * it.qty)} sats
+                      {amount((it.product.priceSats||0)*it.qty,breakdown?.lines[index]?.amount)}
                     </div>
                   </div>
                 ) : (
                   <div className="text-right font-semibold">
-                    {formatSats(it.product.priceSats)} sats
+                    {amount(it.product.priceSats,breakdown?.lines[index]?.amount)}
                   </div>
                 )}
               </li>
@@ -787,17 +792,17 @@ export default function Checkout() {
         </ul>
         <div className="checkout-total-row">
           <div className="bc-checkout-muted">{tx("Subtotal", "Subtotale")}</div>
-          <div className="font-medium">{formatSats(subtotalSats)} sats</div>
+          <div className="font-medium">{amount(subtotalSats,breakdown?.subtotal)}</div>
         </div>
         <div className="checkout-total-row">
           <div className="bc-checkout-muted">{tx("Shipping", "Spedizione")} ({shipLabel})</div>
           <div className="text-right">
             {shippingUnavailable ? (
               <span className="bc-checkout-warning font-medium text-sm">{tx("Not available", "Non disponibile")}</span>
-            ) : shippingSatsDisplay === 0 ? (
+            ) : !card && shippingSatsDisplay === 0 ? (
               <span className="font-semibold uppercase">{tx("FREE", "GRATUITA")}</span>
             ) : (
-              <span className="font-medium">{formatSats(shippingSatsDisplay)} sats</span>
+              <span className="font-medium">{amount(shippingSatsDisplay,breakdown?.shipping)}</span>
             )}
           </div>
         </div>
@@ -806,10 +811,11 @@ export default function Checkout() {
             {tx("Shipping is not available for", "Spedizione non disponibile per")} {countryLabel}. {tx("Choose a different country or contact us.", "Scegli un altro paese o contattaci.")}
           </div>
         )}
-        {fiatLabel && options.display==="both" && <p>{tx("Converted total","Totale convertito")} · {fiatLabel}</p>}
+        {card&&breakdown?.lines.some(l=>l.unit*l.qty!==l.amount)&&<p>{tx("Rounding is included in line totals.","Gli arrotondamenti sono inclusi nei totali di riga.")}</p>}
+        {card&&!minor&&!quoteWaiting&&<p role="status">{tx("Select a destination to check the card quote. If unavailable, try again.","Seleziona la destinazione per verificare il prezzo con carta. Se non disponibile, riprova.")} <button type="button" onClick={()=>setQuoteRetry(v=>v+1)}>{tx("Retry","Riprova")}</button></p>}
         <div className="checkout-total-row checkout-grand-total">
           <div className="font-semibold">{tx("Total", "Totale")}</div>
-          <div className="font-semibold">{fiatLabel && options.display==="fiat" ? fiatLabel : formatSats(total)+" sats"}</div>
+          <div className="font-semibold">{amount(total,minor)}</div>
         </div>
 
         {inv && (

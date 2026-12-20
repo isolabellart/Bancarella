@@ -180,6 +180,7 @@ export default function Updates({ extensions = false }) {
                   <h2>{t("Applicazione completa","Full application")} · v{info.runtime.active}</h2>
                   <p>{info.runtime.pending?t("In coda","Queued"):info.runtime.result}</p>
                   {info.runtime.online&&<>
+                    <p>{t("Il codice serve a trovare gli aggiornamenti inclusi. La versione installata continua a funzionare anche senza rinnovo.","The code finds eligible updates. Your installed version keeps working without renewal.")}</p>
                     <label>{t("Codice di accesso facoltativo","Optional access code")}
                       <input autoComplete="off" type="password" value={access} onChange={e=>{setAccess(e.target.value.trim());show(null)}}/>
                     </label>

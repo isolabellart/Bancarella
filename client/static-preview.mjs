@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import {edition} from "../server/edition.js";
 assert.equal(edition,"Bancarella");
 process.umask(0o077);
+const prefix=process.argv[3]==="root"?"/":"/Bancarella/";
 const origin="http://127.0.0.1:8080",root=import.meta.dirname,output=resolve(process.argv[2],"Bancarella");
 fs.mkdirSync(output,{recursive:false});
 const home=fs.mkdtempSync(join(tmpdir(),"bc-static-"));
@@ -30,6 +31,9 @@ try{
  assert(settings.studioLocal);
  Object.assign(settings,{storeName:"Bancarella",studioLocal:false,embedCode:"",heroEyebrow:"Bancarella · Sample catalogue",heroEyebrowIt:"Bancarella · Catalogo di prova",logo:"data:image/webp;base64,"+fs.readFileSync(join(root,"public/bancarella/bancarella.webp")).toString("base64")});
  Object.assign(settings,{nostrRelays:[],brandCaption:"Bitcoin · Demo",brandCaptionIt:"Bitcoin · Demo",heroTitleLine:"Your shop.",heroTitleAccent:"Your freedom.",heroTitleLineIt:"Il tuo negozio.",heroTitleAccentIt:"La tua libertà.",manifestoSignature:"Bancarella",manifestoSignatureIt:"Bancarella",heroPhotoSignature:"Bancarella",heroPhotoSignatureIt:"Bancarella",heroPhotoCaption:"Sample catalogue",heroPhotoCaptionIt:"Catalogo di prova",aboutIntro:"Fictional store for exploring Bancarella.",aboutIntroIt:"Un negozio immaginario per esplorare Bancarella.",heroLine:"Your shop. Your Bitcoin. Your freedom."});
+ // Use only fields understood by the storefront; never carry private artwork or embed content.
+ for (const field of ["logoDark","logoLight"]) settings[field]=settings.logo;
+ Object.assign(settings,{heroPhoto:"",nostrCommentsEnabled:false,homepageThoughtsEnabled:false,heroEyebrow:"",heroEyebrowIt:""});
  data["/public-settings"]=settings;
  data["/nostr/me"]={loggedIn:false};
  data["/public/nostr-testimonials"]={testimonials:[]};
@@ -47,6 +51,7 @@ try{
    return "data:"+mime+";base64,"+Buffer.from(await response.arrayBuffer()).toString("base64");
   };
   const full=await bytes(detail.imageUrls[0]),thumb=await bytes(detail.thumbUrls[0]);
+  if(p===products[0])settings.coverPhoto=full;
   for(const record of [p,detail])Object.assign(record,{images:[full],mainImageUrl:full,mainImageThumbUrl:thumb,thumbUrls:[thumb],absThumbUrls:[thumb],imageUrls:[full],absImageUrls:[full]});
   data[key]=detail;
   const z=detail.zoom?.[0];
@@ -65,9 +70,11 @@ try{
 for(const k of Object.keys(process.env))if(!["HOME","PATH","TMPDIR","LANG"].includes(k))delete process.env[k];
 process.env.VITE_PREVIEW_MODE="true";
 process.chdir(root);
-await build({root,envDir:false,base:"/Bancarella/",build:{outDir:output,emptyOutDir:false},plugins:[{
+await build({root,envDir:false,base:prefix,build:{outDir:output,emptyOutDir:false},plugins:[{
  name:"static-review",enforce:"pre",
  transform(code,id){
+  if(id.endsWith("/src/pages/ProductDetail.jsx"))return code.replace(">ISOLABELLART</span>",">{remoteSettings?.storeName || 'Bancarella'}</span>");
+  if(id.endsWith("/src/components/Footer.jsx"))return code.replace(/<span aria-hidden="true">·<\/span>\s*<Link\s+to="\/admin"[\s\S]*?<\/Link>/,"");
   if(id.endsWith("/src/main.jsx")){
    code=code.replace("BrowserRouter,","HashRouter as BrowserRouter,").replace(/const AdminApp = .*;/,"");
    const start=code.indexOf("<Routes>"),end=code.indexOf("</Routes>");
@@ -78,14 +85,15 @@ await build({root,envDir:false,base:"/Bancarella/",build:{outDir:output,emptyOut
   let snapshot;
   api.defaults.adapter=async config=>{
    if(config.method!=="get")throw Error("Read-only preview");
-   snapshot??=fetch("/Bancarella/catalog.json",{credentials:"omit",redirect:"error"}).then(r=>r.json());
+   snapshot??=fetch("${prefix}catalog.json",{credentials:"omit",redirect:"error"}).then(r=>r.json());
    const all=await snapshot,key=config.url.split("?")[0];
    return {config,status:200,statusText:"OK",headers:{"content-type":"application/json"},data:structuredClone(Object.hasOwn(all,key)?all[key]:{})};
   };`;
-  if(id.endsWith("/src/store/settings.jsx"))return code.replace('if(import.meta.env.VITE_LOCAL_STUDIO==="true")return;', "return;").replace(/const CACHE_KEY = .*;/,'const CACHE_KEY="bc-static-6";');
-  if(id.endsWith("/src/components/DeepZoom.jsx"))return code.replace('[path,source.id,level,x,y].join("/")','"/Bancarella/"+[source.id,level,x,y].join("-")+".webp"');
+  if(id.endsWith("/src/store/settings.jsx"))return code.replace('if(import.meta.env.VITE_LOCAL_STUDIO==="true")return;', "return;").replace(/const CACHE_KEY = .*;/,'const CACHE_KEY="bc-static-62";');
+  if(id.endsWith("/src/components/DeepZoom.jsx"))return code.replace('[path,source.id,level,x,y].join("/")','"'+prefix+'"+[source.id,level,x,y].join("-")+".webp"');
  },
  transformIndexHtml(html){return html.replace("Lightning Shop","Bancarella").replace(/<link rel="preconnect"[^>]+>/g,"").replace("<head>",`<head><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src 'none'; form-action 'none'; base-uri 'none'">`)}
 }]});
+if(prefix==="/")for(const file of ["isolabellart-logo.webp","studio-atelier.webp"])fs.rmSync(join(output,"bancarella",file),{force:true});
 fs.writeFileSync(join(output,"catalog.json"),JSON.stringify(data),{flag:"wx"});
 console.log("Synthetic static storefront ready",data["/products"].length);

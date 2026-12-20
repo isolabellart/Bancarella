@@ -1,0 +1,41 @@
+.receipt-brand{display:none}
+@media print {
+  @page {size:A4; margin:14mm; background:white}
+  html:root:has(#root .bc-order-page),html:root body:has(#root .bc-order-page){background:#fff!important;color-scheme:light!important}
+  body:has(.bc-order-page),body:has(.bc-order-page) :is(#root,main,div,section):has(.bc-order-page) {
+    display:block!important; background:white!important; margin:0!important; padding:0!important;
+    min-height:0!important; height:auto!important; overflow:visible!important; transform:none!important
+  }
+  body:has(.bc-order-page) :is(header,nav,footer,button,[role="dialog"]),
+  body:has(.bc-order-page) :has(> .bc-order-page, .bc-order-page) > :not(.bc-order-page):not(:has(.bc-order-page)),
+  .bc-order-page :is(.absolute,.fixed,.sticky,.receipt-progress,.bc-order-demo-controls),
+  .bc-order-page > div > div:last-child:has(button) {display:none!important}
+  body .bc-order-page,body .bc-order-page * {
+    color:#151515!important; background:white!important; text-shadow:none!important; box-shadow:none!important;
+    overflow-wrap:anywhere; overflow:visible!important; white-space:normal!important;
+    max-width:100%!important; font-size:10pt!important; line-height:1.38!important
+  }
+  .bc-order-page .receipt-brand{display:flex;align-items:center;gap:5mm}
+  .receipt-brand img{max-height:14mm;object-fit:contain}
+  .bc-order-page .grid{display:block!important}
+  .bc-order-page .grid>div,.bc-order-page li{padding:2mm 0!important;margin:0!important}
+  .bc-order-page li,.bc-order-page .grid>div>div.grid>div{break-inside:avoid;border-bottom:1px solid #ccc}
+  .bc-order-page .truncate{white-space:normal!important}
+  .bc-order-page .flex-1{min-width:0}
+  .bc-order-page img{max-height:15mm;object-fit:contain}
+}
+@media print {
+  /* Override the Atelier surface rules, including dark-mode ring shadows. */
+  html:has(.bc-order-page),html body:has(.bc-order-page),
+  #root#root:has(.bc-order-page),#root#root :has(.bc-order-page),
+  #root#root .bc-order-page,#root#root .bc-order-page * {
+    color:#151515!important;background:#fff!important;box-shadow:none!important;
+    border-radius:0!important;text-shadow:none!important
+  }
+  #root#root .bc-order-page{width:100%!important;padding:0!important;margin:0!important}
+  #root#root .bc-order-page .grid>div{border-bottom:1px solid #ccc;padding:2mm!important}
+  #root#root .bc-order-page .grid>div>div.grid>div{padding:1.4mm!important}
+  #root#root .bc-order-page .grid>div>div.grid>div:not(:has(p)){display:flex;justify-content:space-between;gap:3mm;flex-wrap:wrap}
+  #root#root .bc-order-page .text-3xl{font-size:14pt!important}
+  #root#root .bc-order-page ul+div{break-inside:avoid}
+}
