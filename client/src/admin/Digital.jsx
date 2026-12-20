@@ -15,6 +15,9 @@ export default function Digital() {
     refresh().catch(() => say(t("Accesso richiesto", "Sign in required")));
   }, []);
   async function save(form, item) {
+    // Disabled fields are omitted from FormData. Capture before the CSRF round-trip.
+    if (busy) return;
+    const upload = form ? Object.fromEntries(new FormData(form)) : null;
     wait(true);
     say("");
     try {
@@ -27,9 +30,7 @@ export default function Digital() {
           { headers },
         );
       else {
-        const { title, price, version, file } = Object.fromEntries(
-          new FormData(form),
-        );
+        const { title, price, version, file } = upload;
         if (!file?.size || file.size > 8388608) throw Error();
         await api.post(path, file, {
           params: { title, price, version },
