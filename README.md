@@ -6,7 +6,9 @@
 
 ---
 
-[Experimental recovery and security lab / Laboratorio di recupero e sicurezza](docs/OWNER-ACTIONS.md) · [Test status / Stato dei test](docs/IMPLEMENTATION-STATUS.md)
+[Security and recovery / Sicurezza e recupero](docs/OWNER-ACTIONS.md) · [Signed updates / Aggiornamenti firmati](docs/admin-channel.md) · [Test status / Stato dei test](docs/IMPLEMENTATION-STATUS.md)
+
+**6.0 release candidate / Candidato al rilascio** — Not yet published / Non ancora pubblicato. The public edition is free, GPLv3 and Bitcoin-only. La versione pubblica è gratuita, GPLv3 e Bitcoin-only.
 
 <!-- bancarella-screenshots:start -->
 ## Screenshots / Schermate
