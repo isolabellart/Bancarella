@@ -9,6 +9,7 @@ import {safeName,put,platformLibc,validate} from "./release-feed.js";
 import {edition} from "./edition.js";
 import {pathToFileURL} from "node:url";
 export async function pack({source,output,sequence,from=[edition],notes,issued,privateKeys,history=[],anchor,offer,target=edition}){
+ if(offer!==undefined&&(target!=="Bancarella"||offer!=="/bancarella-plus"))throw Error("Invalid optional release link");
  const keys=privateKeys.map(k=>createPublicKey(k).export({type:"spki",format:"pem"}));
  fs.mkdirSync(output,{recursive:true,mode:0o700});
  const work=fs.mkdtempSync(join(output,"build-"));

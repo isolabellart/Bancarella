@@ -33,7 +33,15 @@ try{
  Object.assign(settings,{storeName:"Bancarella",studioLocal:false,embedCode:"",heroEyebrow:"Bancarella · Sample catalogue",heroEyebrowIt:"Bancarella · Catalogo di prova",logo:"data:image/webp;base64,"+fs.readFileSync(join(root,"public/bancarella/bancarella.webp")).toString("base64")});
  Object.assign(settings,{nostrRelays:[],brandCaption:"Bitcoin · Demo",brandCaptionIt:"Bitcoin · Demo",heroTitleLine:"Your shop.",heroTitleAccent:"Your freedom.",heroTitleLineIt:"Il tuo negozio.",heroTitleAccentIt:"La tua libertà.",manifestoSignature:"Bancarella",manifestoSignatureIt:"Bancarella",heroPhotoSignature:"Bancarella",heroPhotoSignatureIt:"Bancarella",heroPhotoCaption:"Sample catalogue",heroPhotoCaptionIt:"Catalogo di prova",aboutIntro:"Fictional store for exploring Bancarella.",aboutIntroIt:"Un negozio immaginario per esplorare Bancarella.",heroLine:"Your shop. Your Bitcoin. Your freedom."});
  // Use only fields understood by the storefront; never carry private artwork or embed content.
- for (const field of ["logoDark","logoLight"]) settings[field]=settings.logo;
+ settings.logoDark=settings.logo;
+ // Preserve the brand geometry, alpha and orange accents; only the neutral ivory ink changes.
+ const {data:ink,info}=await sharp(join(root,"public/bancarella/bancarella.webp")).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+ for(let i=0;i<ink.length;i+=4){
+  const [r,g,b]=ink.subarray(i,i+3);
+  const neutral=Math.max(r,g,b)-Math.min(r,g,b)<35&&Math.min(r,g,b)>140;
+  if(neutral){ink[i]=35;ink[i+1]=35;ink[i+2]=35;}
+ }
+ settings.logoLight="data:image/webp;base64,"+(await sharp(ink,{raw:info}).webp({lossless:true}).toBuffer()).toString("base64");
  Object.assign(settings,{heroPhoto:"",nostrCommentsEnabled:false,homepageThoughtsEnabled:false,heroEyebrow:"",heroEyebrowIt:""});
  data["/public-settings"]=settings;
  data["/nostr/me"]={loggedIn:false};
@@ -73,19 +81,24 @@ try{
   const [title,it,en,name,price,artworkStatus]=examples[i],key="/products/"+p.id;
   const detail=await (await get("/api"+key+"?images=urls")).json();
   const image=asset(name),thumb=uri(await sharp(image).resize(250).webp({quality:80}).toBuffer()),full=uri(image);
-  const available=artworkStatus==="for_sale";
+  const available=artworkStatus==="for_sale", {width,height}=await sharp(image).metadata();
   for(const record of [p,detail])Object.assign(record,{title,subtitle:en,subtitleTranslations:{en,it},description:en,descriptionTranslations:{en,it},longDescription:"",artworkStatus,
    available,isUnique:false,quantityAvailable:available?6:0,maxQuantity:available?6:0,priceSats:available?price:null,
-   showDimensions:false,widthCm:0,heightCm:0,depthCm:0,imageAspectRatio:1,
+   showDimensions:false,widthCm:0,heightCm:0,depthCm:0,imageAspectRatio:width/height,
    images:[full],mainImageUrl:full,mainImageThumbUrl:thumb,thumbUrls:[thumb],absThumbUrls:[thumb],imageUrls:[full],absImageUrls:[full],zoom:[null]});
   data[key]=detail;
   // Genuine image pyramid at the available source resolution; no fabricated high-resolution detail.
   if(i===0||i===1){
-   const z={id:"63"+String(i).padStart(2,"0"),width:512,height:512,maxLevel:9};
+   const z={id:"63"+String(i).padStart(2,"0"),width,height,maxLevel:Math.ceil(Math.log2(Math.max(width,height)))};
    detail.zoom=[z];p.zoom=[z];
    for(let level=0;level<=z.maxLevel;level++){
-    const side=2**level;
-    fs.writeFileSync(join(output,[z.id,level,0,0].join("-")+".webp"),await sharp(image).resize(side,side).webp({quality:85}).toBuffer(),{flag:"wx"});
+    const scale=2**(z.maxLevel-level),w=Math.ceil(width/scale),h=Math.ceil(height/scale);
+    const resized=await sharp(image).resize(w,h,{fit:"fill"}).webp({lossless:true}).toBuffer();
+    for(let y=0;y<Math.ceil(h/512);y++)for(let x=0;x<Math.ceil(w/512);x++){
+     const left=Math.max(0,x*512-1),top=Math.max(0,y*512-1);
+     const tile={left,top,width:Math.min(w,(x+1)*512+1)-left,height:Math.min(h,(y+1)*512+1)-top};
+     fs.writeFileSync(join(output,[z.id,level,x,y].join("-")+".webp"),await sharp(resized).extract(tile).webp({quality:90}).toBuffer(),{flag:"wx"});
+    }
    }
   }
  }
@@ -113,7 +126,7 @@ await build({root,envDir:false,base:prefix,build:{outDir:output,emptyOutDir:fals
    const all=await snapshot,key=config.url.split("?")[0];
    return {config,status:200,statusText:"OK",headers:{"content-type":"application/json"},data:structuredClone(Object.hasOwn(all,key)?all[key]:{})};
   };`;
-  if(id.endsWith("/src/store/settings.jsx"))return code.replace('if(import.meta.env.VITE_LOCAL_STUDIO==="true")return;', "return;").replace(/const CACHE_KEY = .*;/,'const CACHE_KEY="bc-static-63";');
+  if(id.endsWith("/src/store/settings.jsx"))return code.replace('if(import.meta.env.VITE_LOCAL_STUDIO==="true")return;', "return;").replace(/const CACHE_KEY = .*;/,'const CACHE_KEY="bc-static-final-prep";');
   if(id.endsWith("/src/components/DeepZoom.jsx"))return code.replace('[path,source.id,level,x,y].join("/")','"'+prefix+'"+[source.id,level,x,y].join("-")+".webp"');
  },
  transformIndexHtml(html){return html.replace("Lightning Shop","Bancarella").replace(/<link rel="preconnect"[^>]+>/g,"").replace("<head>",`<head><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src 'none'; form-action 'none'; base-uri 'none'">`)}

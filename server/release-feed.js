@@ -124,13 +124,31 @@ export function feed(root,keys,edition){
   for await(const b of await get("catalog.json",token,15000)){check((length+=b.length)<=512*1024);chunks.push(b)}
   const catalog=JSON.parse(Buffer.concat(chunks));
   check(Array.isArray(catalog)&&catalog.length<=128);
-  let offer;const found=new Map(),state=read(join(root,"state.json"));
+  const found=new Map(),state=read(join(root,"state.json")),free=[];
   for(const envelope of catalog){
    let m;
    try{m=validate(root,keys,envelope)}catch{continue}
-   if(m.edition===edition&&m.sequence>=state.highest&&/^\/[a-z0-9-]{1,64}$/.test(m.offer||""))offer=origin.origin+m.offer;
+   if(edition==="Bancarella"&&m.edition===edition&&m.sequence>=state.highest)
+    free.push({m,fingerprint:sha(envelope.signed)});
    if(!m.archive||!m.from.includes(edition)||m.sequence<=state.highest||m.edition!==edition&&!token)continue;
    if(!found.has(m.edition)||found.get(m.edition).m.sequence<m.sequence)found.set(m.edition,{m,envelope});
+  }
+  // An omitted offer revokes it; never take an offer from an older valid manifest.
+  // Remember the newest verified metadata even when it contains no offer.
+  // This state is independent of the installed runtime and is not rolled back with it.
+  let offer;
+  if(free.length){
+   free.sort((a,b)=>b.m.sequence-a.m.sequence||b.m.issued-a.m.issued);
+   const {m,fingerprint}=free[0],file=join(root,"offer-floor.json");
+   const prior=fs.existsSync(file)?read(file):null;
+   const newer=!prior||m.sequence>prior.sequence||m.sequence===prior.sequence&&m.issued>prior.issued;
+   const same=prior&&m.sequence===prior.sequence&&m.issued===prior.issued;
+   const conflict=free.some(o=>o.m.sequence===m.sequence&&o.m.issued===m.issued&&o.fingerprint!==fingerprint)
+    ||same&&(prior.conflict||prior.fingerprint!==fingerprint);
+   if(newer||same&&conflict&&!prior.conflict)
+    put(root,"offer-floor.json",{sequence:m.sequence,issued:m.issued,fingerprint,conflict});
+   if((newer||same)&&!conflict&&m.offer==="/bancarella-plus"&&origin.protocol==="https:")
+    offer={url:origin.origin+m.offer,expires:m.expires};
   }
   return {items:[...found.values()],offer};
  }
