@@ -1,3 +1,4 @@
+import {publicNoticeKey} from "./commercial.js";
 // Offline builder. Run against a clean materialized checkout with locked server dependencies.
 import fs from "node:fs";
 import {resolve,join,relative} from "node:path";
@@ -8,9 +9,13 @@ import {inventory} from "./runtime-release.js";
 import {safeName,put,platformLibc,validate} from "./release-feed.js";
 import {edition} from "./edition.js";
 import {pathToFileURL} from "node:url";
-export async function pack({source,output,sequence,from=[edition],notes,issued,privateKeys,history=[],anchor,offer,target=edition}){
+export async function pack({source,output,sequence,from=[edition],notes,issued,privateKeys,history=[],anchor,offer,noticeKey,target=edition}){
  if(offer!==undefined&&(target!=="Bancarella"||offer!=="/bancarella-plus"))throw Error("Invalid optional release link");
  const keys=privateKeys.map(k=>createPublicKey(k).export({type:"spki",format:"pem"}));
+ if(noticeKey!==undefined){
+  if(target!=="Bancarella"||offer!==undefined)throw Error("Invalid delegation");
+  publicNoticeKey(noticeKey,[...keys,...(anchor||[]),...history.flatMap(h=>JSON.parse(h.signed).keys)]);
+ }
  fs.mkdirSync(output,{recursive:true,mode:0o700});
  const work=fs.mkdtempSync(join(output,"build-"));
  try{
@@ -61,7 +66,7 @@ export async function pack({source,output,sequence,from=[edition],notes,issued,p
   const file=join(work,"bundle");
   await pipeline(records(),createGzip({level:3}),fs.createWriteStream(file,{flags:"wx"}));
   const archive=createHash("sha256").update(fs.readFileSync(file)).digest("hex");
-  const signed=JSON.stringify({id:"runtime",format:1,api:1,migration:"none",schema:1,edition:target,offer,from,sequence,channel:"stable",notes,issued,expires:issued+29*86400000,os:process.platform,arch:process.arch,node:process.versions.node.split(".")[0],abi:process.versions.modules,libc:platformLibc(),digest:inventory(dir),archive,bytes:fs.statSync(file).size});
+  const signed=JSON.stringify({id:"runtime",format:1,api:1,migration:"none",schema:1,edition:target,offer,noticeKey,from,sequence,channel:"stable",notes,issued,expires:issued+29*86400000,os:process.platform,arch:process.arch,node:process.versions.node.split(".")[0],abi:process.versions.modules,libc:platformLibc(),digest:inventory(dir),archive,bytes:fs.statSync(file).size});
   const envelope={signed,signatures:privateKeys.map(k=>sign(null,Buffer.from(signed),k).toString("base64")),history};
   validate(output,anchor||keys,envelope);
   const dest=join(output,archive+".bcr");
