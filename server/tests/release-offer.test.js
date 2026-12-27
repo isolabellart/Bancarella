@@ -45,3 +45,39 @@ it("offers only after authenticated opt-in; fails closed and persists revocation
   fs.writeFileSync(join(root,"state.json"),JSON.stringify({highest:5}));expect((await c.list()).offer).toBeUndefined();
  }finally{fetch.mockRestore();if(previous===undefined)delete process.env.BC_RELEASE_ORIGIN;else process.env.BC_RELEASE_ORIGIN=previous;fs.rmSync(root,{recursive:true,force:true})}
 });
+
+it("delegates display only, rejects replay, invalid signatures, stale or rotated keys",async()=>{
+ const root=fs.mkdtempSync(join(tmpdir(),"bc-delegate-"));
+ const origin="https://updates.example.invalid";
+ vi.stubEnv("BC_RELEASE_ORIGIN",origin);
+ fs.writeFileSync(join(root,"state.json"),JSON.stringify({highest:2}));
+ const pair=generateKeyPairSync("ed25519");
+ const noticeKey=pair.publicKey.export({format:"pem",type:"spki"});
+ let catalog=[manifest({noticeKey})],body;
+ const send=(revision,visible=true,extra={})=>{
+  const signed=JSON.stringify({id:"bc-offer-v1",origin,revision,issued:now,expires:now+60000,visible,...extra});
+  body={signed,signature:sign(null,Buffer.from(signed),pair.privateKey).toString("base64")};
+ };
+ const mock=vi.spyOn(globalThis,"fetch").mockImplementation(async(url,o)=>{
+  if(url.endsWith("/catalog.json"))return Response.json(catalog);
+  expect(o.credentials).toBe("omit");expect(o.headers).toBeUndefined();
+  return Response.json(body);
+ });
+ try{
+  const check=async()=>!!(await feed(root,keys,"Bancarella").list()).offer;
+  send(1,false);expect(await check()).toBe(false);
+  send(2);expect(await check()).toBe(true);
+  send(3,false);expect(await check()).toBe(false);
+  send(2);expect(await check()).toBe(false);
+  send(4,true,{expires:now+10});expect(await check()).toBe(false);
+  send(4,true,{id:"runtime"});expect(await check()).toBe(false);
+  send(4);body.signed=body.signed.replace("revision\":4","revision\":5");expect(await check()).toBe(false);
+  send(5);expect(await check()).toBe(true);
+  const fake=manifest({sequence:4,noticeKey});
+  fake.signatures=[sign(null,Buffer.from(fake.signed),pair.privateKey).toString("base64")];
+  catalog=[fake];expect(await check()).toBe(false);
+  catalog=[manifest({issued:now+1,noticeKey:keys[0]})];expect(await check()).toBe(false);
+  catalog=[manifest({issued:now+2})];expect(await check()).toBe(false);
+  catalog=[manifest({noticeKey})];expect(await check()).toBe(false);
+ }finally{mock.mockRestore();vi.unstubAllEnvs();fs.rmSync(root,{recursive:true,force:true})}
+});

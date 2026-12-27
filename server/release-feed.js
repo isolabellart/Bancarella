@@ -1,3 +1,4 @@
+import {publicNoticeKey,verifyNotice,readNotice} from "./commercial.js";
 // A signed list of regular files. Never invoke a shell, npm or an archive extractor.
 import fs from "node:fs";
 import {join} from "node:path";
@@ -129,7 +130,7 @@ export function feed(root,keys,edition){
    let m;
    try{m=validate(root,keys,envelope)}catch{continue}
    if(edition==="Bancarella"&&m.edition===edition&&m.sequence>=state.highest)
-    free.push({m,fingerprint:sha(envelope.signed)});
+    free.push({m,envelope,fingerprint:sha(envelope.signed)});
    if(!m.archive||!m.from.includes(edition)||m.sequence<=state.highest||m.edition!==edition&&!token)continue;
    if(!found.has(m.edition)||found.get(m.edition).m.sequence<m.sequence)found.set(m.edition,{m,envelope});
   }
@@ -147,7 +148,24 @@ export function feed(root,keys,edition){
     ||same&&(prior.conflict||prior.fingerprint!==fingerprint);
    if(newer||same&&conflict&&!prior.conflict)
     put(root,"offer-floor.json",{sequence:m.sequence,issued:m.issued,fingerprint,conflict});
-   if((newer||same)&&!conflict&&m.offer==="/bancarella-plus"&&origin.protocol==="https:")
+   if((newer||same)&&!conflict&&m.noticeKey!==undefined&&origin.protocol==="https:"){
+    try{
+     const anchor=fs.existsSync(join(root,"anchor.json"))?read(join(root,"anchor.json")):keys;
+     const key=publicNoticeKey(m.noticeKey,[...anchor,...(free[0].envelope.history||[]).flatMap(h=>JSON.parse(h.signed).keys)]);
+     const body=await readNotice(origin.origin+"/bancarella-releases/notice.json");
+     const n=verifyNotice(body,key,origin.origin);
+     const current=read(file);
+     check(!current.conflict&&current.fingerprint===fingerprint&&Date.now()<m.expires);
+     const floor="notice-"+sha(m.noticeKey)+".json",path=join(root,floor);
+     const last=fs.existsSync(path)?read(path):null,hash=sha(body.signed);
+     if(last&&last.revision===n.revision&&last.hash!==hash){
+      put(root,floor,{revision:n.revision,hash:null});throw Error("Conflicting notice");
+     }
+     check(!last||n.revision>last.revision||n.revision===last.revision&&last.hash===hash);
+     if(!last||n.revision>last.revision)put(root,floor,{revision:n.revision,hash});
+     if(n.visible)offer={url:origin.origin+"/bancarella-plus",expires:Math.min(m.expires,n.expires)};
+    }catch{/* Optional notice failure never blocks software updates. */}
+   }else if(m.noticeKey===undefined&&(newer||same)&&!conflict&&m.offer==="/bancarella-plus"&&origin.protocol==="https:")
     offer={url:origin.origin+m.offer,expires:m.expires};
   }
   return {items:[...found.values()],offer};
