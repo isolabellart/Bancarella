@@ -70,3 +70,30 @@
   background: var(--admin-bg);
   padding: 0.7rem;
 }
+
+.bc-safe .bc-update-progress {
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-border);
+  border-radius: 1rem;
+  padding: clamp(.85rem, 3vw, 1.5rem);
+}
+.bc-safe .bc-update-progress strong, .bc-safe .bc-update-title {
+  font-size: 1.12rem;
+  font-weight: 650;
+  color: var(--admin-accent);
+}
+.bc-update-progress ol {padding: .5rem 0;border-block: 1px solid var(--admin-border)}
+.bc-update-progress li {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0,1fr) auto;
+  align-items: baseline;
+  gap: .5rem;
+  padding: .55rem 0;
+}
+.bc-safe .bc-update-progress small { display:block;font-size:.88rem;text-transform:none;letter-spacing:normal }
+.bc-update-progress .done > span { color: #0cb55b; font-weight: bold; }
+.bc-update-progress .current { color: var(--admin-accent); }
+@media(max-width:520px){
+  .bc-update-progress li { grid-template-columns: 1.25rem minmax(0,1fr); }
+  .bc-update-progress li > small { grid-column: 2; }
+}

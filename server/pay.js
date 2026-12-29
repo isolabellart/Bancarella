@@ -228,13 +228,15 @@ export function subscribeInvoiceStatus({ paymentHash, onStatus, ...rest }) {
     const BLINK_API_KEY = process.env.BLINK_API_KEY || "";
     const ws = new WebSocket(BLINK_WS_URL, "graphql-transport-ws");
 
-    let hb;
+    let hb,closed=false;
     const unsub = () => {
+      if(closed)return;closed=true;
       try { clearInterval(hb); } catch {}
       try { ws.close(); } catch {}
     };
 
     ws.on("open", () => {
+      if(closed)return;
       ws.send(JSON.stringify({
         type: "connection_init",
         payload: { "X-API-KEY": BLINK_API_KEY }
@@ -242,6 +244,7 @@ export function subscribeInvoiceStatus({ paymentHash, onStatus, ...rest }) {
     });
 
     ws.on("message", (raw) => {
+      if(closed)return;
       let msg; try { msg = JSON.parse(raw.toString()); } catch { return; }
       if (msg.type === "connection_ack") {
         const query = `
@@ -257,6 +260,7 @@ export function subscribeInvoiceStatus({ paymentHash, onStatus, ...rest }) {
           type: "subscribe",
           payload: { query, variables: { input: { paymentHash } } }
         }));
+        if(hb)return;
         hb = setInterval(() => { try { ws.ping?.(); } catch {} }, 20000);
         return;
       }
@@ -291,6 +295,7 @@ export function subscribeInvoiceStatus({ paymentHash, onStatus, ...rest }) {
     let stopped = false;
     let timer;
     const handler = (st) => {
+      if(stopped)return;
       if (typeof onStatus === "function") onStatus(st);
       if (st === "PAID" || st === "EXPIRED") {
         stopped = true;
@@ -308,7 +313,7 @@ export function subscribeInvoiceStatus({ paymentHash, onStatus, ...rest }) {
           storeId: BTCPAY_STORE_ID,
           invoiceId: paymentHash
         });
-        if (typeof onStatus === "function") onStatus(status);
+        if (!stopped&&typeof onStatus === "function") onStatus(status);
         if (status === "PAID" || status === "EXPIRED") {
           clearInterval(timer);
           stopped = true;
@@ -354,14 +359,15 @@ export function subscribeInvoiceStatus({ paymentHash, onStatus, ...rest }) {
  * Long-lived server-side watcher to mark orders PAID.
  * Calls onPaid(paymentHash) when money arrives.
  */
-export function startPaymentWatcher({ onPaid }) {
-  if (PAYMENT_PROVIDER === "blink") {
+import {watcher,reconnect} from "./runtime-watcher.js";
+export function startPaymentWatcher({onPaid,authorized}) {
+  return watcher((onPaid,allowed)=>{
+    if(PAYMENT_PROVIDER==="nwc")return nwc.startPaymentWatcher({onPaid,allowed});
+    if(PAYMENT_PROVIDER==="lnd")return lnd.startPaymentWatcher({onPaid,allowed});
+    if(["btcpay","lnurl"].includes(PAYMENT_PROVIDER))return async()=>{};
+    if(PAYMENT_PROVIDER!=="blink")throw Error("Unknown provider");
     const BLINK_WS_URL = process.env.BLINK_WS_URL || "wss://ws.blink.sv/graphql";
     const BLINK_API_KEY = process.env.BLINK_API_KEY || "";
-    let ws;
-    let reconnectTimer;
-    let backoffMs = 1000;
-
     const SUB_MY_UPDATES = `
       subscription {
         myUpdates {
@@ -376,12 +382,11 @@ export function startPaymentWatcher({ onPaid }) {
         }
       }`;
 
-    function connect() {
-      clearTimeout(reconnectTimer);
-      ws = new WebSocket(BLINK_WS_URL, "graphql-transport-ws");
 
+    return reconnect(()=>new WebSocket(BLINK_WS_URL,"graphql-transport-ws"),(ws,valid)=>{
+      let subscribed=false;
       ws.on("open", () => {
-        backoffMs = 1000;
+        if(!valid())return;
         ws.send(JSON.stringify({
           type: "connection_init",
           payload: { "X-API-KEY": BLINK_API_KEY }
@@ -389,8 +394,10 @@ export function startPaymentWatcher({ onPaid }) {
       });
 
       ws.on("message", (raw) => {
+        if(!valid())return;
         let msg; try { msg = JSON.parse(raw.toString()); } catch { return; }
         if (msg.type === "connection_ack") {
+          if(subscribed)return;subscribed=true;
           ws.send(JSON.stringify({
             id: "U1",
             type: "subscribe",
@@ -398,7 +405,7 @@ export function startPaymentWatcher({ onPaid }) {
           }));
           return;
         }
-        if (msg.type === "next" && msg.id === "U1") {
+        if (subscribed && msg.type === "next" && msg.id === "U1") {
           const upd = msg?.payload?.data?.myUpdates?.update;
           const dir = upd?.transaction?.direction;
           const hash = upd?.transaction?.initiationVia?.paymentHash;
@@ -408,36 +415,6 @@ export function startPaymentWatcher({ onPaid }) {
         }
       });
 
-      const scheduleReconnect = () => {
-        try { ws.close(); } catch {}
-        clearTimeout(reconnectTimer);
-        reconnectTimer = setTimeout(connect, Math.min(backoffMs, 15000));
-        backoffMs = Math.min(backoffMs * 2, 15000);
-      };
-      ws.on("error", scheduleReconnect);
-      ws.on("close", scheduleReconnect);
-    }
-    connect();
-    return;
-  }
-
-  if (PAYMENT_PROVIDER === "btcpay") {
-    // We rely on webhooks and the background sweeper for BTCPay.
-    return;
-  }
-
-  if (PAYMENT_PROVIDER === "lnurl") {
-    // Polling/sweeper handle LNURL verify; no push channel.
-    lnurl.startPaymentWatcher();
-    return;
-  }
-
-  if (PAYMENT_PROVIDER === "nwc") {
-    // Notifications (payment_received) + polling/sweeper handle updates for NWC.
-    nwc.startPaymentWatcher({ onPaid });
-    return;
-  }
-
-  // LND mode
-  lnd.startPaymentWatcher({ onPaid });
+    },allowed);
+  },onPaid,authorized);
 }

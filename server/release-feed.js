@@ -1,3 +1,4 @@
+import {observeTransfer} from "./update-progress.js";
 import {publicNoticeKey,verifyNotice,readNotice} from "./commercial.js";
 // A signed list of regular files. Never invoke a shell, npm or an archive extractor.
 import fs from "node:fs";
@@ -68,18 +69,20 @@ export function safeName(name){
  return typeof name==="string"&&name.length<=700&&/^(server|client)\//.test(name)&&
  name.split("/").every(n=>n&&n!=="."&&n!==".."&&!/[\\:\x00-\x1f]/.test(n)&&!/^\.env(?:$|\.(?!example$))|^\.git$|\.(db|sqlite|bcbak|key|pem)$/i.test(n));
 }
-function bounded(max,h){
+function bounded(max,h,observe){
  let size=0;
  return new Transform({transform(chunk,_,cb){
   if((size+=chunk.length)>max)return cb(Error("Size limit"));
-  h?.update(chunk);cb(null,chunk);
+  try{h?.update(chunk);observe?.(size)}catch(error){return cb(error)}
+  cb(null,chunk);
  }});
 }
-export async function extract(stream,m,dir){
+export async function extract(stream,m,dir,report){
  const tmp=fs.mkdtempSync(join(dir,"stage-")),file=join(tmp,"archive"),raw=join(tmp,"contents"),out=join(tmp,"release");
  try{
   const h=createHash("sha256");
-  await pipeline(stream,bounded(m.bytes,h),fs.createWriteStream(file,{flags:"wx",mode:0o600}));
+  await pipeline(stream,bounded(m.bytes,h,n=>report?.("download",n,m.bytes,m.edition)),fs.createWriteStream(file,{flags:"wx",mode:0o600}));
+  report?.("verify",m.bytes,m.bytes,m.edition);
   check(h.digest("hex")===m.archive&&fs.statSync(file).size===m.bytes);
   await pipeline(fs.createReadStream(file),createGunzip(),bounded(MAX),fs.createWriteStream(raw,{flags:"wx",mode:0o600}));
   const fd=fs.openSync(raw,"r");
@@ -176,8 +179,11 @@ export function feed(root,keys,edition){
    const {m,envelope}=(await discover(body.access)).items.find(({m})=>m.sequence===body.sequence&&m.digest===body.digest)||{};
    check(m&&fs.statfsSync(root).bavail*fs.statfsSync(root).bsize>MAX*2+PACKED);
    const token=access(body.access);
-   await extract(await get(m.archive+".bcr",token,180000),m,root);
+   const report=body[observeTransfer];
+   report?.("download",0,m.bytes,m.edition);
+   await extract(await get(m.archive+".bcr",token,180000),m,root,report);
    validate(root,keys,envelope);
+   report?.("staging",m.bytes,m.bytes,m.edition);
    put(root,"v"+m.sequence+".json",envelope);
    if(token&&(m.edition!==edition||body.access&&m.from.length>1))put(root,"access.json",{origin:configured,token});
    put(root,"roots.json",envelope.history||[]);

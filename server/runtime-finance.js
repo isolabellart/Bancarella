@@ -1,0 +1,129 @@
+// Synchronous, read-only accounting checks. Schema creation is a separate operation.
+import {createHash,createPublicKey,verify} from 'node:crypto';
+import {readFileSync,statSync} from 'node:fs';
+import {join} from 'node:path';
+const check=(ok,code)=>{if(!ok)throw Error(code)};
+const ref=x=>typeof x==='string'&&x.trim()===x&&x.length>0;
+const integer=x=>Number.isSafeInteger(x)&&x>=0;
+const paid=new Set(['PAID','PREPARATION','SHIPPED']);
+const closed=new Set(['CANCELED','CANCELLED','EXPIRED','FAILED']);
+const sha=b=>createHash('sha256').update(b).digest('hex');
+export const recoveryDDL='CREATE TABLE IF NOT EXISTS recovery_state(id INTEGER PRIMARY KEY CHECK(id=1),hold INTEGER NOT NULL DEFAULT 0, lastBackup TEXT, reminder INTEGER DEFAULT 7)';
+export const slotsDDL='CREATE TABLE IF NOT EXISTS release_slots(id TEXT PRIMARY KEY,highest INTEGER NOT NULL,active TEXT,previous TEXT,trial INTEGER DEFAULT 0)';
+export function initializeRecovery(db){
+  db.exec(recoveryDDL+'; INSERT OR IGNORE INTO recovery_state(id) VALUES(1)');
+}
+export function initializeSlots(db){db.exec(slotsDDL)}
+const canonical=s=>s.replace(/IF NOT EXISTS /i,'').replace(/\s/g,'').toLowerCase();
+export function technicalBarrier(db){
+  for(const [name,ddl] of [['recovery_state',recoveryDDL],['release_slots',slotsDDL]]){
+    const table=db.prepare('SELECT sql FROM main.sqlite_schema WHERE type=? AND name=?').get('table',name);
+    check(table&&canonical(table.sql)===canonical(ddl),'SCHEMA_REQUIRED_'+name);
+  }
+  check(db.prepare('SELECT hold FROM recovery_state WHERE id=1').get()?.hold===0,'RECOVERY_HOLD');
+  check(!db.prepare('SELECT 1 FROM release_slots WHERE trial IS NOT 0 OR highest<0 OR typeof(highest)<>\'integer\' OR id IS NULL').get(),'WEB_TRIAL');
+}
+// Only a signed, shop-specific final disposition can close a historical BTC exception.
+// The key set is provisioned inside the signed slot. Never trust a key supplied by the report.
+export function orderDigest(row){
+  return sha(JSON.stringify(Object.keys(row).sort().map(k=>[k,row[k]])));
+}
+function verifiedClosures(context){
+  check(context?.slot&&context?.root,'CLOSURE_REQUIRED');
+  const read=path=>{
+    check(statSync(path).size<=4194304,'CLOSURE_SIZE');
+    return JSON.parse(readFileSync(path,'utf8'));
+  };
+  const policy=read(join(context.slot,'server','reconciliation-keys.json'));
+  const {signed,signatures}=read(join(context.root,'closed.json'));
+  check(ref(policy.shop)&&Array.isArray(policy.keys)&&policy.keys.length===2&&
+    typeof signed==='string'&&Array.isArray(signatures)&&signatures.length===2,'CLOSURE_FORMAT');
+  const signers=new Set();
+  for(const pem of policy.keys){
+    const key=createPublicKey(pem);
+    check(key.asymmetricKeyType==='ed25519'&&signatures.some(s=>typeof s==='string'&&s.length===88&&
+      verify(null,Buffer.from(signed),key,Buffer.from(s,'base64'))),'CLOSURE_SIGNATURE');
+    signers.add(key.export({type:'spki',format:'der'}).toString('hex'));
+  }
+  const m=JSON.parse(signed),now=Date.now();
+  check(signers.size===2&&m.domain==='bancarella.closed.v1'&&m.shop===policy.shop&&
+    integer(m.issued)&&integer(m.expires)&&m.issued<=now&&now<m.expires&&m.expires-m.issued<=86400000&&
+    Array.isArray(m.entries),'CLOSURE_SCOPE');
+  const result=new Map();
+  for(const e of m.entries){
+    check(/^[a-f0-9]{64}$/.test(e.digest)&&/^[a-f0-9]{64}$/.test(e.evidence)&&!result.has(e.digest)&&
+      e.received===0&&e.final===true&&ref(e.account)&&ref(e.provider),'CLOSURE_EVIDENCE');
+    result.set(e.digest,e.disposition);
+  }
+  return result;
+}
+function noChain(o){
+  return ['onchainProvider','onchainId','onchainSwapId','onchainAddress','onchainTxid','onchainStatus',
+    'onchainBip21','onchainExpiresAt','boltzSwapId','boltzAddress','boltzStatus'].every(k=>o[k]==null||o[k]==='')&&
+    ['onchainAmountSats','onchainMempoolSats','onchainConfirmedSats','boltzExpectedAmountSats'].every(k=>o[k]==null||o[k]===0)&&o.xpubIndex==null;
+}
+export function financialBarrier(db,edition,context={}){
+  technicalBarrier(db);
+  const one=sql=>db.prepare(sql).get();
+  check(one('SELECT edition FROM shop_edition WHERE id=1')?.edition===edition,'EDITION_MISMATCH');
+  check(!one('SELECT 1 FROM payment_receipts r LEFT JOIN orders o ON r.orderId=o.id WHERE o.id IS NULL')&&
+    !one('SELECT 1 FROM payment_receipts GROUP BY orderId HAVING count(*)>1')&&
+    !one('SELECT 1 FROM orders GROUP BY id HAVING count(*)>1'),'ORPHAN_OR_DUPLICATE');
+  const receipt=db.prepare('SELECT * FROM payment_receipts WHERE orderId=?');
+  const references=new Map(),other=new Map();
+  function claim(value,id){
+    check(ref(value),'MISSING_REFERENCE');
+    const k=value.toLowerCase();
+    check(!references.has(k)||references.get(k)===id,'AMBIGUOUS_REFERENCE');
+    references.set(k,id);
+  }
+  let closures;
+  for(const o of db.prepare('SELECT * FROM orders').iterate()){
+    const r=receipt.get(o.id),settled=paid.has(o.status);
+    check(ref(o.id)&&integer(o.totalSats)&&(settled||closed.has(o.status)),'PAYMENT_REVIEW');
+    if(settled){
+      check(r?.allocation==='allocated'&&r.amountSats===o.totalSats&&integer(r.receivedAt)&&r.receivedAt>0&&
+        ['PENDING','EXPIRED','FAILED'].includes(r.previousStatus),'RECEIPT_MISMATCH');
+    }else check(!r,'TERMINAL_WITH_RECEIPT');
+    if(o.subtotalSats!==undefined||o.shippingSats!==undefined)
+      check(integer(o.subtotalSats)&&integer(o.shippingSats)&&o.subtotalSats+o.shippingSats===o.totalSats,'TOTAL_MISMATCH');
+    if(o.paymentHash!=null&&o.paymentHash!=='')claim(o.paymentHash,o.id);
+    if(!['lightning','onchain'].includes(o.paymentMethod)){
+      check(edition!=='Bancarella'&&typeof context.audit==='function'&&noChain(o)&&!o.paymentHash&&!o.paymentRequest,'UNKNOWN_METHOD');
+      other.set(o.id,{o,settled});continue;
+    }
+    check(o.totalSats>0,'INVALID_SATS');
+    if(o.paymentMethod==='onchain'){
+      if(!settled&&noChain(o)&&!o.paymentHash&&!o.paymentRequest&&!o.lnurlVerifyUrl&&!o.lnurlExpiresAt){
+        closures??=verifiedClosures(context);
+        const key=orderDigest(o);
+        check(closures.get(key)==='never-issued','UNRESOLVED_HISTORY');
+        closures.delete(key);continue;
+      }
+      check(settled&&ref(o.onchainId)&&ref(o.onchainAddress)&&['xpub','btcpay'].includes(o.onchainProvider)&&
+        o.onchainAmountSats===o.totalSats&&o.onchainConfirmedSats===o.totalSats&&o.onchainMempoolSats===0&&
+        ['CONFIRMED','PAID'].includes(o.onchainStatus),'CHAIN_REVIEW');
+      claim(o.onchainId,o.id);claim(o.onchainAddress,o.id);
+      if(o.onchainSwapId)claim(o.onchainSwapId,o.id);
+      if(o.onchainTxid)claim(o.onchainTxid,o.id);
+    }else{
+      check(noChain(o),'MIXED_RAILS');
+      if(settled)check(ref(o.paymentHash),'MISSING_REFERENCE');
+      else{
+        closures??=verifiedClosures(context);
+        const key=orderDigest(o),verdict=closures.get(key);
+        check(ref(o.paymentHash)?verdict==='invoice-final-unpaid':
+          (!o.paymentRequest&&!o.lnurlVerifyUrl&&!o.lnurlExpiresAt&&verdict==='never-issued'),'UNRESOLVED_HISTORY');
+        closures.delete(key);
+      }
+    }
+  }
+  check(!closures?.size,'STALE_CLOSURE');
+  if(context.audit)check(context.audit(db,other,context.preparing===true)===true,'PRIVATE_REVIEW');
+  else for(const {name} of db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND substr(name,1,5)='plus_'").all()){
+    check(/^plus_[a-z_]+$/.test(name)&&!one('SELECT 1 FROM "'+name+'" LIMIT 1'),'PRIVATE_HISTORY');
+  }
+  check(!one("SELECT 1 FROM order_status_emails WHERE state='sending'")&&
+    !one('SELECT 1 FROM order_delivery WHERE lease IS NOT NULL'),'DELIVERY_REVIEW');
+  check(!one('SELECT 1 FROM digital_purchases WHERE granted IS NULL'),'RIGHTS_REVIEW');
+}

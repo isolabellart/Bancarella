@@ -32,7 +32,7 @@ export function inventory(root){
 function syncDir(root){
   const fd=fs.openSync(root,"r");try{fs.fsyncSync(fd)}finally{fs.closeSync(fd)}
 }
-function atomic(root,name,value){
+export function atomic(root,name,value){
   const tmp=join(root,randomUUID());
   fs.writeFileSync(tmp,JSON.stringify(value),{flag:'wx',mode:0o600,flush:true});
   fs.renameSync(tmp,join(root,name));
@@ -42,7 +42,12 @@ export function runtime(root,db,keys){
   check(fs.realpathSync(root)===root && !(fs.statSync(root).mode&63) && fs.statSync(root).uid===process.getuid());
   const stateFile=join(root,'state.json'),link=join(root,'current'),queue=join(root,'request.json');
   const slot=n=>{check(Number.isSafeInteger(n)&&n>0);return join(root,'v'+n)};
-  const state=()=>read(stateFile);
+  function state(){
+    const s=read(stateFile);
+    check(Number.isSafeInteger(s.active)&&s.active>0&&Number.isSafeInteger(s.highest)&&s.highest>=s.active);
+    check(s.trial==null||(s.trial===s.highest&&s.trial>s.active&&Array.isArray(s.original)&&s.original.length>0));
+    return s;
+  }
   const activeEdition=()=>db.prepare("SELECT edition FROM shop_edition WHERE id=1").pluck().get()||edition;
   const channel=feed(root,keys,edition);
   function verify(n,installed=false,deep=false){
@@ -71,6 +76,18 @@ export function runtime(root,db,keys){
     try{const m=candidate(); next={sequence:m.sequence,notes:m.notes,digest:m.digest}}catch{}
     return {online:!!channel,active:s.active,next,trial:s.trial,pending:fs.existsSync(queue),result:s.result};
   }
+  async function download(body,backup){
+    check(channel && !state().trial && !fs.existsSync(queue));
+    const {items}=await channel.list(body.access);
+    check(items.some(m=>m.sequence===body.sequence && m.digest===body.digest));
+    ready();
+    const snapshot=await backup();
+    ready();
+    check(!state().trial && !fs.existsSync(queue));
+    // Stage rechecks authorization and signed metadata after the snapshot.
+    await channel.stage(body);
+    return request(body,async()=>snapshot);
+  }
   async function request(body,backup){
     const m=candidate();
     check(m.sequence===body.sequence && m.digest===body.digest&&!fs.existsSync(queue));
@@ -85,7 +102,7 @@ export function runtime(root,db,keys){
     fs.symlinkSync('v'+n,tmp);fs.renameSync(tmp,link);syncDir(root);
   }
   // One supervisor only. stop() must wait for all writers. Never move or restore the shared DB.
-  async function run({stop,start,health}){
+  async function run({stop,start,health,compatibleSlot}){
     const s=state();
     check(s.highest>=s.active);
     const integrity=()=>check(db.pragma("integrity_check",{simple:true})==="ok"&&!db.pragma("foreign_key_check").length);
@@ -106,8 +123,11 @@ export function runtime(root,db,keys){
     }
     async function revert(){
       await stop();integrity();check(compatible());
-      transition(verify(s.active,true,true).edition);
+      const previous=verify(s.active,true,true);
+      if(compatibleSlot)compatibleSlot(slot(s.active));
+      transition(previous.edition);
       select(s.active);await start(s.active);check(await health(s.active));
+      integrity();check(compatible()&&activeEdition()===verify(s.active,true,true).edition);
       atomic(root,'state.json',{...s,trial:null,result:'rollback'});
     }
     if(s.trial){
@@ -117,21 +137,38 @@ export function runtime(root,db,keys){
     const req=read(queue),next=candidate();
     check(req.sequence===next.sequence&&req.digest===next.digest&&Math.abs(req.at-Date.now())<900000);
     verify(next.sequence,false,true);verify(s.active,true,true);ready();
+    if(compatibleSlot){compatibleSlot(slot(s.active));compatibleSlot(slot(next.sequence))}
+    // Freeze admission and require positive drain + exit BEFORE touching trial.
+    await stop();ready();integrity();
+    check(candidate().digest===next.digest);
     s.trial=next.sequence;s.highest=next.sequence;s.schema=schema();s.original=definitions();
     atomic(root,'state.json',s);
     try{
       fs.renameSync(queue,join(root,'requested-'+next.sequence+'.json'));
-      await stop();ready();integrity();
+      ready();integrity();
       check(schema()===s.schema&&verify(next.sequence,false,true).digest===next.digest);
       transition(next.edition);select(next.sequence);await start(next.sequence,true);
       check(await health(next.sequence));integrity();check(compatible()&&activeEdition()===next.edition);
+
+      // Keep the durable trial open until the normal worker is healthy.
+      await stop();
+      integrity();check(compatible()&&activeEdition()===next.edition);
+      await start(next.sequence,false);
+      check(await health(next.sequence));
+      integrity();check(compatible()&&activeEdition()===next.edition);
+
       atomic(root,'state.json',{active:next.sequence,highest:next.sequence,previous:s.active,result:'installed'});
-    }catch(error){await revert();throw error}
+    }catch(error){
+      // A rename followed by a failed directory sync is an ambiguous commit.
+      // Never revert a possibly committed selection.
+      const disk=state();check(disk.active===s.active&&disk.trial===next.sequence);
+      await revert();throw Object.assign(Error("Rollback verified"),{rollbackVerified:true,cause:error})
+    }
   }
   function verifyActive(){
     const s=state();check(!s.trial && s.highest>=s.active && fs.realpathSync(link)===slot(s.active));
-    verify(s.active,true,true);
+    check(verify(s.active,true,true).edition===activeEdition());
     return s.active;
   }
-  return {info,request,run,verifyActive,channel};
+  return {info,request,download,run,verifyActive,channel};
 }

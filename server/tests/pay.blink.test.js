@@ -15,11 +15,15 @@ vi.mock("../blink.js", () => {
 vi.mock("../lnd.js", () => ({ createInvoiceSats: vi.fn(), invoiceStatus: vi.fn(), subscribeInvoiceStatus: vi.fn(), startPaymentWatcher: vi.fn() }));
 vi.mock("../btcpay.js", () => ({ ensureBtcWalletId: vi.fn(), createInvoiceSats: vi.fn(), invoiceStatus: vi.fn() }));
 
-vi.mock("ws", () => {
-  class FakeWS {
+vi.mock("ws", async () => {
+  const { EventEmitter } = await import("node:events");
+  class FakeWS extends EventEmitter {
     constructor() {
-      this.handlers = {};
+      super();
+      this.readyState = 0;
       setTimeout(() => {
+        if (this.readyState === 3) return;
+        this.readyState = 1;
         this.emit("open");
         // connection ack
         this.emit("message", JSON.stringify({ type: "connection_ack" }));
@@ -42,15 +46,13 @@ vi.mock("ws", () => {
         }));
       }, 0);
     }
-    on(event, handler) {
-      this.handlers[event] = handler;
-    }
     send() {}
-    close() {}
-    emit(event, payload) {
-      const handler = this.handlers[event];
-      if (handler) handler(payload);
+    close() {
+      if (this.readyState === 3) return;
+      this.readyState = 3;
+      queueMicrotask(() => this.emit("close"));
     }
+    terminate() { this.close(); }
   }
   return { default: FakeWS };
 });
@@ -92,8 +94,16 @@ describe("pay abstraction (blink)", () => {
   it("invokes onPaid when websocket receives payment updates", async () => {
     const pay = await loadPay();
     const onPaid = vi.fn();
-    pay.startPaymentWatcher({ onPaid });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(onPaid).toHaveBeenCalledWith("paid-hash");
+    const stop = pay.startPaymentWatcher({ onPaid });
+    try {
+      await vi.waitFor(() => {
+        expect(onPaid).toHaveBeenCalledWith("paid-hash");
+        expect(onPaid).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      await stop();
+    }
+    await stop();
+    expect(onPaid).toHaveBeenCalledTimes(1);
   });
 });

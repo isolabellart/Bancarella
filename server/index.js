@@ -1,3 +1,4 @@
+import {runtimeGate} from "./runtime-gate.js";
 import {externalPaymentSummary} from "./payment-display.js";
 import {probeRelease} from "./release-health.js";
 import {registerDigital} from "./digital.js";
@@ -70,7 +71,7 @@ import {
 } from "./nostr.js";
 
 import {
-  sendOrderStatusEmail,
+  sendOrderStatusEmail as sendStatus,
   sendCommissionEmail,
   label as statusLabel
 } from "./email.js";
@@ -78,6 +79,10 @@ import { createCommissionHandler } from "./commissions.js";
 import { createNtfySender } from "./ntfy.js";
 import { verifySvixSignature } from "./svix.js";
 
+function sendOrderStatusEmail(order,status,...rest){
+  if(status==="PAID"&&order?.status==="PAYMENT_REVIEW")return;
+  return runtimeGate.track(sendStatus(order,status,...rest));
+}
 let nostrTestimonialsCache = { key: "", expiresAt: 0, data: [] };
 
 const resolvePublicNostrPubkey = createNip05ResolutionCache(resolveToPubkey, {
@@ -90,12 +95,8 @@ const app = express();
 
 // Disable ETag generation to avoid 304s on status endpoints (we rely on fresh payloads)
 app.set("etag", false);
-if(process.env.BC_RUNTIME_SEQUENCE && process.env.BC_RUNTIME_ROOT){
-  if(!process.connected)throw Error("Runtime must be started by its supervisor");
-  process.once("disconnect",()=>process.exit(1));
-}
-const trial=process.env.BC_TRIAL==="1"&&!!process.connected;
-if(trial)app.use((req,res,next)=>req.method==="GET"&&["/api/health","/admin"].includes(req.path)?next():res.sendStatus(503));
+app.locals.runtimeGate=runtimeGate;
+app.use(runtimeGate.gate);
 const TEST_MODE = process.env.NODE_ENV === "test";
 const PREVIEW_MODE = ["1", "true", "yes"].includes(String(process.env.PREVIEW_MODE || "").toLowerCase());
 
@@ -205,7 +206,8 @@ const NTFY_USER = process.env.NTFY_USER || "";
 const NTFY_PASSWORD = process.env.NTFY_PASSWORD || "";
 const NTFY_PRIORITY = process.env.NTFY_PRIORITY || "high";
 const NTFY_TITLE_PREFIX = process.env.NTFY_TITLE_PREFIX || "";
-const sendNtfy = createNtfySender({ url: NTFY_URL, topic: NTFY_TOPIC, user: NTFY_USER, password: NTFY_PASSWORD, priority: NTFY_PRIORITY });
+const sendNtfy = args=>runtimeGate.track(sendNtfyInner(args));
+const sendNtfyInner = createNtfySender({ url: NTFY_URL, topic: NTFY_TOPIC, user: NTFY_USER, password: NTFY_PASSWORD, priority: NTFY_PRIORITY });
 const COMMENT_EVENT_KIND = 43115;
 function verifyBtcpaySignature(rawBody, sigHeader, secret) {
   if (!sigHeader || !secret) return false;
@@ -277,7 +279,7 @@ app.use(makeCors(CORS_ORIGIN));
 app.use(sessions(SESSION_SECRET));
 const security=adminSecurity(db,{pin:ADMIN_PIN,secret:SESSION_SECRET,shop:()=>String(Settings.getAll().storeName||"Admin")});
 app.use(security.guard);
-if(!PREVIEW_MODE)mountEdition({app,db,security,requireAdmin,Orders,testing:TEST_MODE||trial,pricing:()=>Pricing.snapshot(),
+if(!PREVIEW_MODE)mountEdition({app,db,security,requireAdmin,Orders,testing:TEST_MODE,pricing:()=>Pricing.snapshot(),
  provider:PAYMENT_PROVIDER,invoice:amount=>createInvoiceSats({amount,memo:"Digital product"}),status:args=>invoiceStatus(args),
  notice:async(o,ch)=>{
   const payment=orderPaymentDetails(o);
@@ -1037,9 +1039,10 @@ export function orderMessage(order, rawStatus) {
 }
 
 // A database trigger records the job even if the process stops before this wake-up.
-const dmSecret = !trial && !TEST_MODE && !PREVIEW_MODE && getShopKeys()?.seckeyBytes;
+const dmSecret = !TEST_MODE && !PREVIEW_MODE && getShopKeys()?.seckeyBytes;
 let running=false;
-async function dmOrderUpdate(){
+function dmOrderUpdate(){return runtimeGate.task(drainDM)}
+async function drainDM(){
   if (!dmSecret || running) return;
   running=true;
   try {
@@ -1057,7 +1060,7 @@ async function dmOrderUpdate(){
   } catch { console.warn("[nostr] notification worker unavailable"); }
   finally {running=false;}
 }
-if(dmSecret) setInterval(dmOrderUpdate,15000).unref();
+if(dmSecret) runtimeGate.every(15000,drainDM);
 
 
 // ---------------------------------------------------------------------
@@ -1654,6 +1657,13 @@ const baseIndex=DEV?"":loadIndexHtml(path.resolve(__dirname,"../client/dist"));
 const controller=!TEST_MODE&&!PREVIEW_MODE&&process.env.BC_RUNTIME_ROOT && path.isAbsolute(process.env.DB_FILE||"") ?
   runtime(process.env.BC_RUNTIME_ROOT,db,trustRoots()):undefined;
 const updater=updates(app,db,security,{controller,supported:!DEV&&!PREVIEW_MODE,probe:item=>probeRelease(item,Number(PORT)),activate:html=>{cachedIndexHtml=html||baseIndex}});
+// Check before Admin schedules the update. Recheck after drain and before opening.
+if(runtimeGate.managed)app.post("/api/admin/updates/apply",requireAdmin,(req,res,next)=>{
+  if(["runtime","download"].includes(req.body?.operation)){
+    try{runtimeGate.preflight()}catch{return res.status(409).json({error:"Reconciliation required"})}
+  }
+  next();
+});
 recoveryRoutes(app,db,security,{updater,studio:TEST_MODE && process.env.STUDIO_PRICING==="true"});
 app.get("/api/admin/me", (req, res) => res.json({ loggedIn: !!req.session?.admin, lang: ADMIN_LANG }));
 app.get("/api/admin/config", (req, res) => res.json({ lang: ADMIN_LANG }));
@@ -2943,12 +2953,13 @@ async function handleInvoiceStream(req, res) {
     try { res.end(); } catch {}
   };
 
+  runtimeGate.stream(closeAll,res);
   unsub = subscribeInvoiceStatus({
     paymentHash,
     verifyUrl: orderForHash?.lnurlVerifyUrl,
     paymentRequest: orderForHash?.paymentRequest,
     expiresAt: orderForHash?.lnurlExpiresAt,
-    onStatus: async (status) => {
+    onStatus: (status) => runtimeGate.task(async()=>{
       if (closed) return;
       if (isPaidOrder(Orders.byPaymentHash(paymentHash))) {
         send({ status: "PAID" });
@@ -2969,7 +2980,7 @@ async function handleInvoiceStream(req, res) {
         Orders.finishPending(orderForHash?.id, status);
         closeAll();
       }
-    }
+    })
   });
 
   req.on("close", () => closeAll());
@@ -3025,6 +3036,8 @@ async function handleOnchainStream(req, res) {
     try { res.end(); } catch {}
   };
 
+  runtimeGate.stream(closeAll,res);
+  res.once("close",closeAll);
   const finalizePaid = async (payload, rawStatus) => {
     const updated =
       Orders.markPaidBySwapId(order.onchainId || order.onchainSwapId || swapId) ||
@@ -3095,6 +3108,7 @@ async function handleOnchainStream(req, res) {
     const prime = await getOnchainStatus(order, {
       btcpayConfig: { url: BTCPAY_URL, apiKey: BTCPAY_API_KEY, storeId: BTCPAY_STORE_ID }
     });
+    if (closed) return;
     if (prime) {
       await handleStatus(prime);
       if (closed) return;
@@ -3103,13 +3117,14 @@ async function handleOnchainStream(req, res) {
     // ignore prime failure; SSE will still start
   }
 
+  if(closed)return;
   unsub = setInterval(async () => {
     try {
       const latestOrder = Orders.bySwapId(swapId) || order;
       const statusPayload = await getOnchainStatus(latestOrder, {
         btcpayConfig: { url: BTCPAY_URL, apiKey: BTCPAY_API_KEY, storeId: BTCPAY_STORE_ID }
       });
-      await handleStatus(statusPayload);
+      if(!closed)await handleStatus(statusPayload);
     } catch {
       // ignore and continue
     }
@@ -3379,7 +3394,17 @@ if (!DEV) {
 // ---------------------------------------------------------------------
 let server = null;
 if (!TEST_MODE || PREVIEW_MODE) {
+  if(runtimeGate.managed && PREVIEW_MODE)throw Error("Runtime preview refused");
   server = app.listen(PORT, process.env.HOST || "0.0.0.0", () => {
+    runtimeGate.ready(server,edition,()=>{
+      const routes=app.router.stack.map(layer=>layer.route).filter(Boolean);
+      const assets=[...baseIndex.matchAll(/(?:src|href)="\/(assets\/[a-zA-Z0-9_.-]+)"/g)];
+      return assets.length>0&&assets.every(([,name])=>fs.statSync(path.resolve(__dirname,"../client/dist",name)).isFile())&&
+        ["/api/checkout/create-invoice",BTCPAY_WEBHOOK_PATH,"/api/admin/updates/apply"].every(
+          route=>routes.some(r=>r.path===route&&r.methods.post))&&
+        routes.some(r=>r.path==="/api/health"&&r.methods.get)&&
+        !!db.prepare("SELECT count(*) n FROM products").get();
+    });
     console.log(`Server listening on http://${process.env.HOST||"0.0.0.0"}:${PORT}`);
   });
   if (spaProxy) server.on("upgrade", spaProxy.upgrade);
@@ -3390,15 +3415,17 @@ if (!TEST_MODE || PREVIEW_MODE) {
 // Marks orders PAID even if buyers close their browser, and notifies ntfy.
 // Also DMs buyer (if Nostr contact present).
 // ---------------------------------------------------------------------
-if (!TEST_MODE && !PREVIEW_MODE && !trial) (function startPaymentUpdatesWatcher() {
+if (!TEST_MODE && !PREVIEW_MODE) runtimeGate.service(function startPaymentUpdatesWatcher() {
   if (PAYMENT_PROVIDER === "blink" && !BLINK_API_KEY) {
     console.warn("[PaymentWatcher] Skipped: BLINK_API_KEY missing while PAYMENT_PROVIDER=blink");
-    return;
+    if(runtimeGate.managed)throw Error("Watcher unavailable");
+    return ()=>{};
   }
   if (PAYMENT_PROVIDER === "btcpay" && !BTCPAY_WEBHOOK_SECRET) {
     console.warn("[PaymentWatcher] BTCPAY_WEBHOOK_SECRET missing; configure it so webhooks can mark invoices paid.");
   }
-  startPaymentWatcher({
+  return startPaymentWatcher({
+    authorized:runtimeGate.permitted,
     onPaid: async (hash) => {
       const order = Orders.markPaidByHash(hash);
       notifyPaidOnce(order);
@@ -3406,19 +3433,21 @@ if (!TEST_MODE && !PREVIEW_MODE && !trial) (function startPaymentUpdatesWatcher(
       try { await sendOrderStatusEmail(order, "PAID"); } catch {}
     }
   });
-})();
+});
 
 // ---------------------------------------------------------------------
 // Reconcile pending payments without discarding history.
 // The buyer may close the browser before payment confirmation.
 // ---------------------------------------------------------------------
-if (!TEST_MODE && !PREVIEW_MODE && !trial) (function startPendingInvoiceSweeper() {
+if (!TEST_MODE && !PREVIEW_MODE) (function startPendingInvoiceSweeper() {
   let lateCursor=0;
   async function sweepPendingInvoices() {
     try {
       const late=Orders.lateOnchain(lateCursor);
       lateCursor=late.at(-1)?.cursor||0;
       for (const o of [...Orders.pending(),...late]) {
+        if(!runtimeGate.permitted())break;
+        if(!["onchain","lightning"].includes(o.paymentMethod))continue;
         try {
           if (o.paymentMethod === "onchain") {
             const provider = String(
@@ -3487,8 +3516,7 @@ if (!TEST_MODE && !PREVIEW_MODE && !trial) (function startPendingInvoiceSweeper(
   }
 
   // Run every 60s; first run shortly after boot
-  setInterval(sweepPendingInvoices, 60 * 1000);
-  setTimeout(() => { sweepPendingInvoices(); }, 5000);
+  runtimeGate.every(60000,sweepPendingInvoices,5000);
 })();
 
 // ---------------------------------------------------------------------

@@ -1,3 +1,4 @@
+import {runtimeGate} from "./runtime-gate.js";
 import {edition} from "./edition.js";
 import {checkEdition} from "./edition-guard.js";
 import {digitalTables} from "./digital.js";
@@ -16,7 +17,8 @@ const ENV_DB_FILE = String(process.env.DB_FILE || "").trim();
 const DB_PATH = ENV_DB_FILE
   ? (path.isAbsolute(ENV_DB_FILE) ? ENV_DB_FILE : path.resolve(__dirname, ENV_DB_FILE))
   : path.join(__dirname, "shop.db");
-export const db = new Database(DB_PATH);
+export const db = new Database(DB_PATH,{fileMustExist:runtimeGate.managed});
+runtimeGate.begin(db);
 // Quarantine even when someone accidentally starts the normal server with a staged DB.
 if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='recovery_state'").get() &&
     db.prepare("SELECT hold FROM recovery_state WHERE id=1").get()?.hold) {
@@ -134,7 +136,7 @@ CREATE TABLE IF NOT EXISTS order_status_emails (
   PRIMARY KEY (orderId, status)
 );
 
-INSERT OR IGNORE INTO order_status_emails
+${runtimeGate.managed?"":`INSERT OR IGNORE INTO order_status_emails
   (orderId, status, state, updatedAt, sentAt, attempts)
 SELECT id, 'PAID', 'sent',
        CAST(strftime('%s', 'now') AS INTEGER) * 1000,
@@ -148,7 +150,7 @@ SELECT id, UPPER(TRIM(status)), 'sent',
        CAST(strftime('%s', 'now') AS INTEGER) * 1000,
        CAST(strftime('%s', 'now') AS INTEGER) * 1000, 0
 FROM orders
-WHERE UPPER(TRIM(COALESCE(status, ''))) IN ('PREPARATION', 'SHIPPED');
+WHERE UPPER(TRIM(COALESCE(status, ''))) IN ('PREPARATION', 'SHIPPED');`}
 
 
 CREATE TABLE IF NOT EXISTS nostr_carts (
@@ -194,7 +196,7 @@ addColumnIfMissing("products", "quantityAvailable INTEGER DEFAULT 1");
 addColumnIfMissing("products", "lastSoldAt INTEGER NOT NULL DEFAULT 0");
 addColumnIfMissing("products", "artworkStatus TEXT NOT NULL DEFAULT 'unclassified'");
 const zeroDisplayOrder = db.prepare(`SELECT COUNT(*) AS cnt FROM products WHERE displayOrder=0`).get();
-if (zeroDisplayOrder?.cnt > 0) {
+if (!runtimeGate.managed && zeroDisplayOrder?.cnt > 0) {
   const rowsForOrdering = db
     .prepare(`SELECT id FROM products ORDER BY available DESC, createdAt DESC`)
     .all();
@@ -273,6 +275,7 @@ const sSet = db.prepare(`
   ON CONFLICT(key) DO UPDATE SET value=excluded.value
 `);
 
+if (!runtimeGate.managed) {
 if (!sGet.get("storeName")) sSet.run("storeName", "Your Shop Name");
 if (!sGet.get("contactNote")) sSet.run("contactNote", "For anything contact me at shop@example.com!");
 if (!sGet.get("logo")) sSet.run("logo", "");
@@ -412,6 +415,7 @@ if (!sGet.get("notifyEmailBody_SHIPPED")) sSet.run(
 if (!sGet.get("smtpSignature")) sSet.run("smtpSignature", "Thanks for your support,\nYour Shop Name");
 if (!sGet.get("boltzRescueNextIndex")) sSet.run("boltzRescueNextIndex", "0");
 
+}
 const EMPTY_IMAGES_JSON = "[]";
 const MAX_PRODUCT_IMAGES = 8;
 import { zoomStore } from "./zoom-store.js";
@@ -1059,7 +1063,7 @@ function migrateInlineProductImages() {
     console.info(`[db] Migrated ${migrated} inline product images into product_images table.`);
   }
 }
-migrateInlineProductImages();
+if(!runtimeGate.managed)migrateInlineProductImages();
 
 const selectXpubIndexStmt = db.prepare(`SELECT nextIndex FROM xpub_state WHERE id=1`);
 const updateXpubIndexStmt = db.prepare(`UPDATE xpub_state SET nextIndex=? WHERE id=1`);
@@ -1791,6 +1795,9 @@ export const Orders = {
       return paid;
     }).immediate();
   },
+  recordPaymentReview(id) {
+    return settlePayment(()=>this.get(id),true);
+  },
   markPaidBySwapId(reference) {
     return reference ? settlePayment(() => this.bySwapId(reference)) : null;
   },
@@ -1826,12 +1833,18 @@ export const Orders = {
 
 // One writer owns the transition, stock decrement and notification trigger.
 // A late confirmation can recover an expired invoice but cannot regress shipping.
-function settlePayment(find) {
+function settlePayment(find,reviewOnly=false) {
   return db.transaction(() => {
     const current = find();
     if (!current) return null;
-    if (!["PENDING","EXPIRED","FAILED"].includes(current.status)) return {...current,__justPaid:false};
-    const changed = hasStock(current.items,current.id);
+    const cancelled=["CANCELLED","CANCELED"].includes(current.status);
+    if (!cancelled&&!["PENDING","EXPIRED","FAILED"].includes(current.status)) return {...current,__justPaid:false};
+    // An already recorded or cancelled order never consumes stock again.
+    if(db.prepare("SELECT 1 FROM payment_receipts WHERE orderId=?").get(current.id)){
+      db.prepare("UPDATE orders SET status='PAYMENT_REVIEW' WHERE id=?").run(current.id);
+      return {...Orders.get(current.id),__justPaid:false};
+    }
+    const changed = !reviewOnly&&!cancelled&&hasStock(current.items,current.id);
     db.prepare("INSERT INTO payment_receipts VALUES(?,?,?,?,?)").run(
       current.id,now(),current.totalSats,changed?"allocated":"review",current.status);
     db.prepare("UPDATE orders SET status=? WHERE id=?").run(changed?"PAID":"PAYMENT_REVIEW",current.id);

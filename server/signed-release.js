@@ -1,3 +1,5 @@
+import {updateProgress} from "./update-progress.js";
+import {initializeSlots} from "./runtime-finance.js";
 import { edition } from "./edition.js";
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -108,8 +110,8 @@ export function updates(
     probe = () => true,
   } = {},
 ) {
-  db.exec(`CREATE TABLE IF NOT EXISTS release_slots(
-    id TEXT PRIMARY KEY,highest INTEGER NOT NULL,active TEXT,previous TEXT,trial INTEGER DEFAULT 0)`);
+  initializeSlots(db);
+  const progress=controller && updateProgress(process.env.BC_RUNTIME_ROOT);
   const read = (id) =>
     db.prepare("SELECT * FROM release_slots WHERE id=?").get(id);
   const trusted = Array.isArray(keys) && keys.length >= 2;
@@ -156,7 +158,7 @@ export function updates(
         packing = load("packing-list");
       } catch {}
     res.json({
-      available,edition, runtime:controller?.info(),
+      available,edition, runtime:controller?.info(), progress:progress?.status(),
       channel: "stable",
       web: web?.sequence || 0,
       packing: packing?.sequence || 0,
@@ -197,6 +199,10 @@ export function updates(
       res.sendStatus(422);
     }
   });
+  const applyRuntime = (body,snapshot,action) => progress ?
+    progress.run(body,controller.info().active,snapshot,action,()=>
+      !db.prepare("SELECT 1 FROM orders WHERE status IN ('PENDING','PAYMENT_REVIEW') LIMIT 1").get())
+    : action(body,snapshot);
   let busy = false;
   return {
     async apply(body, snapshot) {
@@ -206,15 +212,13 @@ export function updates(
       try {
         if(operation==="download"){
           must(controller?.channel&&!controller.info().pending);
-          await controller.channel.stage(body);
-          {
-            const result=await controller.request(body,snapshot);
-            audit(db,"runtime.download");return result;
-          }
+          const result=await applyRuntime(body,snapshot,controller.download);
+          audit(db,"runtime.download");
+          return result;
         }
         if(operation==="runtime"){
           must(controller);
-          const result=await controller.request(body,snapshot);
+          const result=await applyRuntime(body,snapshot,controller.request);
           audit(db,"runtime.request");
           return result;
         }

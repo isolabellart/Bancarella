@@ -1,11 +1,11 @@
 import { it, expect } from "vitest";
 import request from "supertest";
-import { mkdtemp, rm, readdir } from "node:fs/promises";
+import { mkdtemp, rm, readdir, realpath } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 it("reauthenticates a real Admin download, verifies the upload and never replaces the running DB", async () => {
-  const home = await mkdtemp(join(tmpdir(), "recovery-http-"));
+  const home = await mkdtemp(join(await realpath(tmpdir()), "recovery-http-"));
   try {
     Object.assign(process.env, {
       HOME: home,

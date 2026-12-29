@@ -36,7 +36,8 @@ let verifyTimer = null;
 async function processVerifyQueue() {
   if (!verifyJobs.size) return;
   const [paymentHash, job] = verifyJobs.entries().next().value;
-  verifyJobs.delete(paymentHash);
+  if(job.busy)return;job.busy=true;
+  verifyJobs.delete(paymentHash);verifyJobs.set(paymentHash,job);
   try {
     const status = await invoiceStatus({
       paymentHash,
@@ -44,14 +45,15 @@ async function processVerifyQueue() {
       paymentRequest: job.paymentRequest,
       expiresAt: job.expiresAt
     });
-    if (typeof job.onStatus === "function") job.onStatus(status);
-    if (status === "PENDING") {
-      verifyJobs.set(paymentHash, job);
-    }
-  } catch (e) {
-    log("Verification unavailable");
-    verifyJobs.set(paymentHash, job); // retry later
-  }
+    if(verifyJobs.get(paymentHash)!==job)return;
+    await job.onStatus?.(status);
+    if(status!=="PENDING")removeJob(paymentHash,job);
+  }catch{log("Verification unavailable")}
+  finally{job.busy=false}
+}
+function removeJob(hash,job){
+  if(verifyJobs.get(hash)===job)verifyJobs.delete(hash);
+  if(!verifyJobs.size){clearInterval(verifyTimer);verifyTimer=null}
 }
 
 function ensureVerifyTimer() {
@@ -285,7 +287,7 @@ export function subscribeInvoiceStatus({ paymentHash, onStatus, verifyUrl, payme
   ensureVerifyTimer();
 
   return () => {
-    verifyJobs.delete(paymentHash);
+    removeJob(paymentHash,job);
   };
 }
 

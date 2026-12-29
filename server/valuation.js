@@ -239,8 +239,8 @@ export function registerValuation(app, admin, pricing, run) {
   app.post(path+"/shipping/restore",admin,wrap(req=>{pricing.shipping.restore(req.body);return pricing.shipping.snapshot();}));
   if (run) {
     const poll = () => pricing.tick().catch(() => console.warn("Pricing refresh failed"));
-    poll();
-    setInterval(poll,60000).unref();
+    if(app.locals?.runtimeGate?.managed)app.locals.runtimeGate.every(60000,poll,1);
+    else {poll();setInterval(poll,60000).unref()}
   }
 }
 export function pricingError(e,res) {

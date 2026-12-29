@@ -29,6 +29,7 @@ export async function makePinHash(pin) {
   const salt = randomBytes(16).toString("hex");
   return salt + ":" + (await derive(pin, salt)).toString("hex");
 }
+import {initializeRecovery} from "./runtime-finance.js";
 export function securityTables(db) {
   db.exec(`
  CREATE TABLE IF NOT EXISTS admin_password(id INTEGER PRIMARY KEY CHECK(id=1),encoded TEXT NOT NULL);
@@ -37,8 +38,8 @@ export function securityTables(db) {
  CREATE TABLE IF NOT EXISTS admin_sessions(id INTEGER PRIMARY KEY, digest TEXT UNIQUE NOT NULL, created INTEGER, expires INTEGER, full INTEGER);
  CREATE TABLE IF NOT EXISTS admin_codes(digest TEXT PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS admin_events(id INTEGER PRIMARY KEY,at INTEGER,kind TEXT);
- CREATE TABLE IF NOT EXISTS recovery_state(id INTEGER PRIMARY KEY CHECK(id=1),hold INTEGER NOT NULL DEFAULT 0, lastBackup TEXT, reminder INTEGER DEFAULT 7);
- INSERT OR IGNORE INTO recovery_state(id) VALUES(1)`);
+ `);
+  initializeRecovery(db);
 }
 export function audit(db, kind) {
   db.prepare("INSERT INTO admin_events(at,kind) VALUES(?,?)").run(

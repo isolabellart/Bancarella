@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import {
@@ -137,10 +138,15 @@ export function recoveryRoutes(
             password,
             studio,
           });
-          await rename(
-            file,
-            join(root, "before-update-" + Date.now() + ".bcbak"),
-          );
+          // recovery-worker has already reopened and verified the encrypted file.
+          const snapshot = await open(file,"r+");
+          try { await snapshot.sync(); } finally { await snapshot.close(); }
+          const dest=join(root,"before-update-"+Date.now()+"-"+randomUUID()+".bcbak");
+          await rename(file,dest);
+          for (const directory of [root,work]) {
+            const fd=await open(directory,"r");
+            try { await fd.sync(); } finally { await fd.close(); }
+          }
           audit(db, "update-backup");
         });
         res.json(answer);

@@ -68,7 +68,10 @@ export function analytics(
       utc(clock() - (policy.days - 1) * day),
     );
   }
-  if (!excluded) {
+  if (!excluded && app.locals?.runtimeGate?.managed) {
+    app.locals.runtimeGate.every(2000,flush);
+    app.locals.runtimeGate.every(3600000,prune,1);
+  } else if (!excluded) {
     setInterval(flush, 2000).unref();
     setInterval(() => {
       try {

@@ -168,7 +168,7 @@ export function subscribeInvoiceStatus({ paymentHash, onStatus }) {
     pollTimer = setInterval(async () => {
       try {
         const st = await invoiceStatus({ paymentHash });
-        if (typeof onStatus === "function") onStatus(st);
+        if (!closed&&typeof onStatus === "function") onStatus(st);
         if (st === "PAID" || st === "EXPIRED") unsub();
       } catch {
         // swallow to keep polling; errors are logged by the REST route if needed
@@ -197,7 +197,7 @@ export function subscribeInvoiceStatus({ paymentHash, onStatus }) {
         if (hex !== paymentHash) return;
 
         const mapped = mapLndStateToGeneric(inv);
-        if (typeof onStatus === "function") onStatus(mapped);
+        if (!closed&&typeof onStatus === "function") onStatus(mapped);
         if (mapped === "PAID" || mapped === "EXPIRED") unsub();
       });
 
@@ -215,56 +215,21 @@ export function subscribeInvoiceStatus({ paymentHash, onStatus }) {
  * Long-lived watcher: calls onPaid(paymentHashHex) for every settled invoice.
  * WebSocket best-effort; sweeping in index.js already handles periodic checks.
  */
-export function startPaymentWatcher({ onPaid }) {
-  if (!LND_REST_URL) {
-    console.warn("[LND Watcher] Skipped: LND_REST_URL not set.");
-    return;
-  }
-  if (!LND_MACAROON_HEX) {
-    console.warn("[LND Watcher] Skipped: LND_MACAROON_HEX not set.");
-    return;
-  }
-
-  let ws;
-  let reconnectTimer;
-  let backoffMs = 1000;
-
-  const connect = () => {
-    clearTimeout(reconnectTimer);
-    try {
-      ws = new WebSocket(LND_WS_URL, {
-        headers: { "Grpc-Metadata-macaroon": LND_MACAROON_HEX },
-        rejectUnauthorized: !(LND_TLS_INSECURE === true),
-        ca: (LND_TLS_CERT_PATH && fs.existsSync(LND_TLS_CERT_PATH))
-          ? fs.readFileSync(LND_TLS_CERT_PATH)
-          : undefined
-      });
-
-      ws.on("message", (raw) => {
-        let inv;
-        try { inv = JSON.parse(raw.toString()); } catch { return; }
-        if (inv?.settled === true || String(inv?.state || "").toUpperCase() === "SETTLED") {
-          const b64 = inv?.r_hash || "";
-          if (!b64) return;
-          const hex = b64ToHex(b64);
-          try { onPaid?.(hex); } catch {}
-        }
-      });
-
-      const scheduleReconnect = () => {
-        try { ws.close(); } catch {}
-        clearTimeout(reconnectTimer);
-        reconnectTimer = setTimeout(connect, Math.min(backoffMs, 15000));
-        backoffMs = Math.min(backoffMs * 2, 15000);
-      };
-
-      ws.on("error", scheduleReconnect);
-      ws.on("close", scheduleReconnect);
-    } catch {
-      // If WS altogether is unavailable, the background sweeper in index.js
-      // (already in your app) still marks orders as PAID via polling.
-    }
-  };
-
-  connect();
+import {reconnect} from "./runtime-watcher.js";
+export function startPaymentWatcher({onPaid,allowed}) {
+  if(!LND_REST_URL||!LND_MACAROON_HEX)throw Error("Missing LND configuration");
+  return reconnect(()=>new WebSocket(LND_WS_URL,{
+    headers:{"Grpc-Metadata-macaroon":LND_MACAROON_HEX},
+    rejectUnauthorized:!LND_TLS_INSECURE,
+    ca:LND_TLS_CERT_PATH?fs.readFileSync(LND_TLS_CERT_PATH):undefined
+  }),(ws,valid)=>{
+    ws.on("message",raw=>{
+      if(!valid())return;
+      try{
+        const msg=JSON.parse(raw.toString()),inv=msg.result||msg;
+        if((inv.settled===true||String(inv.state).toUpperCase()==="SETTLED")&&inv.r_hash)
+          onPaid(b64ToHex(inv.r_hash));
+      }catch{}
+    });
+  },allowed);
 }

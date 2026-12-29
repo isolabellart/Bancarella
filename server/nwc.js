@@ -146,7 +146,7 @@ export async function invoiceStatus({ url, relayUrls, paymentHash } = {}) {
   const client = await makeClient({ url, relayUrls });
   log("lookupInvoice start", { paymentHash: paymentHash.slice(0, 12) });
   const res = await client.lookupInvoice({ payment_hash: paymentHash });
-  log("lookupInvoice raw", res);
+
   const r = res || {};
   const status = mapInvoiceState(r);
   log("lookupInvoice ok", { paymentHash: paymentHash.slice(0, 12), status, state: r.state || r.status, settled_at: r.settled_at, preimage: r.preimage ? "[present]" : undefined });
@@ -168,7 +168,7 @@ export function subscribeInvoiceStatus({ paymentHash, onStatus, url, relayUrls, 
     if (stopped) return;
     try {
       const status = await invoiceStatus({ url, relayUrls, paymentHash });
-      if (typeof onStatus === "function") onStatus(status);
+      if (!stopped&&typeof onStatus === "function") onStatus(status);
       if (status === "PAID" || status === "EXPIRED" || status === "FAILED") {
         stopped = true;
         clearInterval(timer);
@@ -191,32 +191,7 @@ export function subscribeInvoiceStatus({ paymentHash, onStatus, url, relayUrls, 
  * Subscribe to NWC payment_received notifications and call onPaid(paymentHash).
  * Returns an unsubscribe function (best-effort). Self-bootstraps async and keeps interface sync for pay.js.
  */
-export function startPaymentWatcher({ url, relayUrls, onPaid } = {}) {
-  let unsubscribe = () => {};
-  let client = null;
-
-  (async () => {
-    try {
-      client = await makeClient({ url, relayUrls });
-      log("notifications: subscribing", { relayUrl: client.relayUrl, walletPubkey: client.walletPubkey?.slice(0, 12) });
-      unsubscribe = await client.subscribeNotifications((n) => {
-        try {
-          if (!n || n.notification_type !== "payment_received") return;
-          const tx = n.notification || {};
-          const hash = tx.payment_hash || tx.paymentHash || "";
-          log("notifications: payment_received", { paymentHash: hash.slice(0, 12) });
-          if (hash && typeof onPaid === "function") onPaid(hash);
-        } catch (e) {
-          log("notifications: handler error", e?.message || e);
-        }
-      }, ["payment_received"]);
-    } catch (e) {
-      log("notifications: subscribe failed", e?.message || e);
-    }
-  })();
-
-  return () => {
-    try { unsubscribe?.(); } catch {}
-    try { client?.close?.(); } catch {}
-  };
+import {subscription} from "./runtime-watcher.js";
+export function startPaymentWatcher({url,relayUrls,onPaid,allowed}={}) {
+  return subscription(()=>makeClient({url,relayUrls}),onPaid,allowed);
 }
