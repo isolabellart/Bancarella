@@ -64,7 +64,7 @@ export function runtime(root,db,keys){
   }
   function ready(){
     const space=fs.statfsSync(root,{bigint:true});
-    check(space.bavail*space.bsize>=16777216n);
+    if(space.bavail*space.bsize<16777216n)throw Object.assign(Error("Insufficient runtime space"),{code:"ENOSPC"});
     check(!db.prepare("SELECT hold FROM recovery_state WHERE id=1").pluck().get() &&
       db.prepare("SELECT edition FROM shop_edition WHERE id=1").pluck().get()===verify(state().active,true).edition &&
       !db.prepare("SELECT 1 FROM orders WHERE status IN ('PENDING','PAYMENT_REVIEW')").get() &&

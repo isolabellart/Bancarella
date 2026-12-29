@@ -82,8 +82,11 @@ export async function extract(stream,m,dir,report){
  try{
   const h=createHash("sha256");
   await pipeline(stream,bounded(m.bytes,h,n=>report?.("download",n,m.bytes,m.edition)),fs.createWriteStream(file,{flags:"wx",mode:0o600}));
-  report?.("verify",m.bytes,m.bytes,m.edition);
-  check(h.digest("hex")===m.archive&&fs.statSync(file).size===m.bytes);
+  const received=fs.statSync(file).size;
+  // A stream can end normally before the signed length. Never report it as complete.
+  check(received===m.bytes);
+  report?.("verify",received,m.bytes,m.edition);
+  check(h.digest("hex")===m.archive);
   await pipeline(fs.createReadStream(file),createGunzip(),bounded(MAX),fs.createWriteStream(raw,{flags:"wx",mode:0o600}));
   const fd=fs.openSync(raw,"r");
   try{
@@ -177,7 +180,10 @@ export function feed(root,keys,edition){
   async list(input){const {items,offer}=await discover(input);return {offer,items:items.map(({m})=>({edition:m.edition,notes:m.notes,sequence:m.sequence,digest:m.digest,bytes:m.bytes}))}},
   async stage(body){
    const {m,envelope}=(await discover(body.access)).items.find(({m})=>m.sequence===body.sequence&&m.digest===body.digest)||{};
-   check(m&&fs.statfsSync(root).bavail*fs.statfsSync(root).bsize>MAX*2+PACKED);
+   check(m);
+   const space=fs.statfsSync(root);
+   if(!(space.bavail*space.bsize>MAX*2+PACKED))
+    throw Object.assign(Error("Insufficient staging space"),{code:"ENOSPC"});
    const token=access(body.access);
    const report=body[observeTransfer];
    report?.("download",0,m.bytes,m.edition);

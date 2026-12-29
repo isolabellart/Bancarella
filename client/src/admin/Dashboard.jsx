@@ -1,3 +1,4 @@
+import { ReleaseOffer, useReleaseOffer } from "./ReleaseOffer.jsx";
 import React, { useEffect, useState } from "react";
 import { useOutletContext, Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useSettings } from "../store/settings.jsx";
@@ -36,6 +37,7 @@ function useOverview() {
 }
 export default function Dashboard({ theme, toggle }) {
   const data=useOverview();
+  const release=useReleaseOffer();
   const nav = useNavigate();
   const { settings } = useSettings();
   const { t, lang, choose } = useAdminI18n();
@@ -66,8 +68,13 @@ export default function Dashboard({ theme, toggle }) {
           to={id==="overview" ? "/admin/dashboard" : "/admin/dashboard/"+id}>
           <Icon name={id}/>{t(it,en)}</NavLink>)}
         {data?.editionPages?.map(p=>p.panel?<NavLink key={p.href} to={"/admin/dashboard/edition/"+p.panel}><Icon name={p.icon||"services"}/>{t(p.it,p.en)}</NavLink>:<a key={p.href} href={p.href+"?lang="+lang}><Icon name="extensions"/>{t(p.it,p.en)}</a>)}
+        {data?.edition==="Bancarella" && release.offer && !release.hidden &&
+          <a className="desk-plus" href={release.offer.url} target="_blank"
+             rel="noopener noreferrer" referrerPolicy="no-referrer">
+            <Icon name="extensions"/>{t("Scopri Bancarella Plus","Discover Bancarella Plus")}
+          </a>}
       </nav>
-      <main className="admin-content"><Outlet context={data}/></main>
+      <main className="admin-content"><ReleaseOffer.Provider value={release}><Outlet context={data}/></ReleaseOffer.Provider></main>
     </div>
   </div>;
 }
