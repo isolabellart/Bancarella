@@ -82,7 +82,12 @@
   font-weight: 650;
   color: var(--admin-accent);
 }
-.bc-update-progress ol {padding: .5rem 0;border-block: 1px solid var(--admin-border)}
+.bc-update-heading {display:flex;align-items:center;gap:.55rem;color:var(--admin-accent)}
+.bc-safe .bc-update-heading strong {color:var(--admin-text)}
+.bc-safe .bc-update-heading small,.bc-safe .bc-update-progress li small {color:var(--admin-text);opacity:.86}
+.bc-update-progress ol {margin:1.2rem 0;padding:.8rem 0;border-block: 1px solid var(--admin-border)}
+.bc-update-progress li > span {align-self:start;margin-top:.25rem}
+.bc-update-progress li:not(.current):not(.done) {opacity:.8}
 .bc-update-progress li {
   display: grid;
   grid-template-columns: 1.25rem minmax(0,1fr) auto;

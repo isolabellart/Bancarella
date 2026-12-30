@@ -111,4 +111,33 @@ it("switches signed web assets, keeps newer orders on rollback and rejects repla
   await expect(install(2)).rejects.toThrow();
   await request(app).get("/api/admin/updates/packing-list").expect(401);
 });
+it("tracks local extensions across restarts, backup failure and health rollback without a fictitious download",async()=>{
+  const {db}=await freshDb();
+  securityTables(db);
+  let healthy=true;
+  function boot(){
+    const app=express();
+    app.use((req,res,next)=>{req.session={admin:true};next()});
+    const u=updates(app,db,{csrf:(_req,_res,next)=>next()},{keys,supported:true,probe:()=>healthy});
+    const read=async()=> (await request(app).get("/api/admin/updates").expect(200)).body.modules.packing;
+    const install=(sequence,backup=async()=>{})=>u.apply({operation:"install",envelope:pack({sequence,id:"packing-list",capability:"admin-packing-list-v1",files:[]})},backup);
+    return {read,install,disable:()=>u.apply({operation:"disable"},async()=>{})};
+  }
+  const a=boot();
+  await expect(a.install(1,async()=>{throw Object.assign(Error("PRIVATE"),{code:"ENOSPC"})})).rejects.toThrow();
+  expect(await a.read()).toMatchObject({phase:"failed",reason:"space",backupVerified:false});
+  await a.install(1,async()=>{
+    expect(await a.read()).toMatchObject({phase:"backup",backupVerified:false});
+    expect((await boot().read()).phase).toBe("interrupted");
+  });
+  expect(await boot().read()).toMatchObject({phase:"installed",active:1,backupVerified:true});
+  healthy=false;
+  await expect(a.install(2)).rejects.toThrow();
+  expect(await boot().read()).toMatchObject({phase:"rollback",active:1,sequence:2});
+  await expect(a.install(2)).rejects.toThrow();
+  await a.disable();
+  expect(await boot().read()).toMatchObject({phase:"disabled",active:0});
+  expect(JSON.stringify(await a.read())).not.toMatch(/PRIVATE|received|total/);
+  db.close();
+});
 export { keys, pack };

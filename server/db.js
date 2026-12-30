@@ -1996,10 +1996,10 @@ export const OrderStatusEmails = {
 };
 
 export const Settings = {
-  overview() {
+  overview(predicate="1") {
     return db.prepare(`SELECT
       (SELECT count(*) FROM products WHERE hidden=0 AND artworkStatus='for_sale' AND available=1) AS products,
-      (SELECT count(*) FROM orders WHERE status IN ('PAID','PREPARATION')) AS orders`).get();
+      (SELECT count(*) FROM orders WHERE status IN ('PAID','PREPARATION') AND (${predicate})) AS orders`).get();
   },
   nextRescueIndex() {
     const cur = Number(sGet.get("boltzRescueNextIndex")?.value ?? 0);

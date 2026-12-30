@@ -11,6 +11,7 @@ import sharp from "../server/node_modules/sharp/dist/index.mjs";
 import {edition} from "../server/edition.js";
 assert.equal(edition,"Bancarella");
 process.umask(0o077);
+const explore=process.argv[4]==="explore";
 const prefix=process.argv[3]==="root"?"/":"/Bancarella/";
 const origin="http://127.0.0.1:8080",root=import.meta.dirname,output=resolve(process.argv[2],"Bancarella");
 fs.mkdirSync(output,{recursive:false});
@@ -110,6 +111,15 @@ process.chdir(root);
 await build({root,envDir:false,base:prefix,build:{outDir:output,emptyOutDir:false},plugins:[{
  name:"static-review",enforce:"pre",
  transform(code,id){
+  if(explore){
+   if(id.endsWith("/src/main.jsx"))return 'import DemoBar from "../demo-bar.jsx";\n'+code.replace("BrowserRouter,","HashRouter as BrowserRouter,").replace("<BrowserRouter>","<BrowserRouter><DemoBar/>");
+   if(id.endsWith("/src/services/api.js"))return 'import {demoApi} from "../../demo-api.js";\n'+code+'\ndemoApi(api,'+JSON.stringify(prefix)+');';
+   if(id.endsWith("/src/admin/AdminApp.jsx"))return code.replace("<Login />",'<Navigate to="/admin/dashboard" replace/>').replace("{ Routes,", "{ Navigate, Routes,");
+   if(id.endsWith("/src/admin/i18n.jsx")||id.endsWith("/src/store/storefrontLanguage.jsx"))return code.replace(/(localStorage.setItem\([^;]+;)/,'$1 window.dispatchEvent(new Event("demo-lang"));');
+   if(id.endsWith("/src/admin/StudioEditor.jsx"))return code.replace('src="/?atelierPreview=1"','src="'+prefix+'?atelierPreview=1"');
+   if(id.endsWith("/src/admin/Products.jsx"))return code.replace("Studio salva la bozza sul Mac.","Demo.").replace("Studio saves this draft on your Mac.","Demo.");
+   if(id.endsWith("/src/components/Footer.jsx"))return code.replace('to="/admin"','to="/admin/dashboard"');
+  }
   if(id.endsWith("/src/pages/ProductDetail.jsx"))return code.replace(">ISOLABELLART</span>",">{remoteSettings?.storeName || 'Bancarella'}</span>");
   if(id.endsWith("/src/components/Footer.jsx"))return code.replace(/<span aria-hidden="true">·<\/span>\s*<Link\s+to="\/admin"[\s\S]*?<\/Link>/,"");
   if(id.endsWith("/src/main.jsx")){
@@ -129,7 +139,9 @@ await build({root,envDir:false,base:prefix,build:{outDir:output,emptyOutDir:fals
   if(id.endsWith("/src/store/settings.jsx"))return code.replace('if(import.meta.env.VITE_LOCAL_STUDIO==="true")return;', "return;").replace(/const CACHE_KEY = .*;/,'const CACHE_KEY="bc-static-final-prep";');
   if(id.endsWith("/src/components/DeepZoom.jsx"))return code.replace('[path,source.id,level,x,y].join("/")','"'+prefix+'"+[source.id,level,x,y].join("-")+".webp"');
  },
- transformIndexHtml(html){return html.replace("Lightning Shop","Bancarella").replace(/<link rel="preconnect"[^>]+>/g,"").replace("<head>",`<head><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src 'none'; form-action 'none'; base-uri 'none'">`)}
+ transformIndexHtml(html){
+ if(explore)html=html.replace("<head>",`<head><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="connect-src 'self'; object-src 'none'; frame-src 'self'; form-action 'none'; base-uri 'none'">`);
+ return html.replace("Lightning Shop","Bancarella").replace(/<link rel="preconnect"[^>]+>/g,"").replace("<head>",`<head><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src ${explore?"'self'":"'none'"}; form-action 'none'; base-uri 'none'">`)}
 }]});
 if(prefix==="/")for(const file of ["isolabellart-logo.webp","studio-atelier.webp"])fs.rmSync(join(output,"bancarella",file),{force:true});
 fs.writeFileSync(join(output,"catalog.json"),JSON.stringify(data),{flag:"wx"});

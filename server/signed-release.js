@@ -1,3 +1,4 @@
+import {moduleProgress} from "./module-progress.js";
 import {updateProgress} from "./update-progress.js";
 import {initializeSlots} from "./runtime-finance.js";
 import { edition } from "./edition.js";
@@ -120,6 +121,7 @@ export function updates(
     const value = read(id)?.active;
     return value ? verifyPackage(JSON.parse(value), keys, true) : null;
   }
+  const modules=moduleProgress(db,read,load);
   function refresh() {
     web = trusted && supported ? load("web") : null;
     activate(web?.files.get("index.html"));
@@ -159,6 +161,7 @@ export function updates(
       } catch {}
     res.json({
       available,edition, runtime:controller?.info(), progress:progress?.status(),
+      modules:{web:modules.status("web"),packing:modules.status("packing-list")},
       channel: "stable",
       web: web?.sequence || 0,
       packing: packing?.sequence || 0,
@@ -171,7 +174,7 @@ export function updates(
       return res.sendStatus(404);
     const rows = db
       .prepare(
-        "SELECT id,items FROM orders WHERE status IN ('PAID','PREPARATION') ORDER BY createdAt LIMIT 100",
+        `SELECT id,items FROM orders WHERE status IN ('PAID','PREPARATION') AND (${app.locals.shopOrderPredicate||"1"}) ORDER BY createdAt LIMIT 100`,
       )
       .all();
     res.json(
@@ -208,6 +211,7 @@ export function updates(
     async apply(body, snapshot) {
       const { operation,envelope }=body;
       must(supported && trusted && !busy);
+      let observer;
       busy = true;
       try {
         if(operation==="download"){
@@ -231,6 +235,11 @@ export function updates(
         const old = read(item.id);
         if (install) must(item.sequence > (old?.highest || 0));
         else must(old?.active);
+        const previous=load(item.id)?.sequence||0;
+        const destination=install?item.sequence:operation==="rollback"&&old.previous?
+          verifyPackage(JSON.parse(old.previous),keys,true).sequence:0;
+        observer=modules.start(item.id,operation,destination,previous);
+        observer.set("checking");
         const clear = () =>
           !db
             .prepare(
@@ -238,8 +247,11 @@ export function updates(
             )
             .get();
         must(clear());
+        observer.set("backup");
         await snapshot();
+        observer.backed();
         if (install) verifyPackage(envelope, keys);
+        observer.set("staging");
         db.transaction(() => {
           must(clear());
           must((read(item.id)?.highest || 0) === (old?.highest || 0));
@@ -261,6 +273,8 @@ export function updates(
         }).immediate();
         try {
           refresh();
+          observer.set("health");
+          must((load(item.id)?.sequence||0)===destination);
           if (install) {
             must(load(item.id)?.sequence === item.sequence);
             must(
@@ -272,12 +286,23 @@ export function updates(
             item.id,
           );
           audit(db, operation + "." + item.id);
-          return { ok: true, id: item.id };
+          observer.finish(install?"installed":operation==="disable"?"disabled":"rollback");
+          return { ok: true, id: item.id, operationId:observer.id };
         } catch (error) {
-          if (install) revert(item.id);
+          if (install) {
+            revert(item.id);
+            refresh();
+            must(!read(item.id).trial&&(load(item.id)?.sequence||0)===previous);
+            observer.finish("rollback",error);
+            observer=null;
+            throw error;
+          }
           refresh();
           throw error;
         }
+      } catch(error) {
+        observer?.finish("failed",error);
+        throw error;
       } finally {
         busy = false;
       }

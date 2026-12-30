@@ -79,7 +79,9 @@ import { createCommissionHandler } from "./commissions.js";
 import { createNtfySender } from "./ntfy.js";
 import { verifySvixSignature } from "./svix.js";
 
+function shopOrder(order){return !app.locals.separateOrder?.(order?.id)}
 function sendOrderStatusEmail(order,status,...rest){
+  if(!shopOrder(order))return;
   if(status==="PAID"&&order?.status==="PAYMENT_REVIEW")return;
   return runtimeGate.track(sendStatus(order,status,...rest));
 }
@@ -285,7 +287,7 @@ if(!PREVIEW_MODE)mountEdition({app,db,security,requireAdmin,Orders,testing:TEST_
   const payment=orderPaymentDetails(o);
   const detail=externalPaymentSummary({...o,paymentDetails:payment});
   if(ch==="ntfy")return sendNtfy({key:"paid:"+o.id,title:detail?"Order":"Digital order",tags:detail?"receipt":"bitcoin",body:[detail||"Payment received"]});
-  await sendOrderStatusEmail({...o,paymentDetails:payment},"PAID");
+  await runtimeGate.track(sendStatus({...o,paymentDetails:payment},"PAID"));
   return !!db.prepare("SELECT 1 FROM order_status_emails WHERE orderId=? AND status='PAID' AND state='sent'").get(o.id);
  }
 });
@@ -440,6 +442,7 @@ function ntfyNotifyPaid(order) {
 }
 
 function notifyPaidOnce(order) {
+  if(!shopOrder(order))return;
   if (!order?.__justPaid) return;
   return ntfyNotifyPaid(order);
 }
@@ -1612,11 +1615,11 @@ app.get("/api/orders/mine", (req, res) => {
     const merged = Array.from(map.values()).sort(
       (x, y) => Number(y.createdAt || 0) - Number(x.createdAt || 0)
     );
-    return res.json(merged.map(orderView));
+    return res.json(merged.filter(shopOrder).map(orderView));
   }
   // Fallback: session-only
   if (!cid) return res.json([]);
-  return res.json(Orders.byClientId(cid).map(orderView));
+  return res.json(Orders.byClientId(cid).filter(shopOrder).map(orderView));
 });
 
 // Persisted cart for Nostr-authenticated shoppers
@@ -1673,7 +1676,7 @@ app.get("/api/admin/config", (req, res) => res.json({ lang: ADMIN_LANG }));
 // ---------------------------------------------------------------------
 app.get("/api/admin/overview", requireAdmin, (req, res) => {
   res.set("Cache-Control", "no-store").json({
-    ...Settings.overview(),editionPages,edition,
+    ...Settings.overview(app.locals.shopOrderPredicate),editionPages,edition,
     studio: TEST_MODE || PREVIEW_MODE,
     studioRelay: app.locals.studioRelay === true,
     services: {
@@ -2112,7 +2115,7 @@ function normalizeHexPrivateKey(maybeKey) {
 
 app.get("/api/admin/orders", requireAdmin, (req, res) => {
   try {
-    const list = Orders.all() || [];
+    const list = (Orders.all() || []).filter(shopOrder);
     list.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
     res.set("Cache-Control","private, no-store").json(list.map(orderView));
   } catch (e) {
@@ -3233,7 +3236,7 @@ app.get("/api/nostr/shipping-alert", (req, res) => {
   }
 
   try {
-    const count = (Orders.all() || []).filter((order) =>
+    const count = (Orders.all() || []).filter(shopOrder).filter((order) =>
       ["PAID", "PREPARATION"].includes(String(order.status || "").toUpperCase())
     ).length;
     res.set("Cache-Control", "no-store");

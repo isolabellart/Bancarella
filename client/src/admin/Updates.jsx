@@ -47,8 +47,14 @@ export default function Updates({ extensions = false }) {
   useEffect(() => {
     refresh().catch(failed);
   }, []);
-  const observed=info?.progress;
-  const polling=!extensions && (!!watch || pendingUpdate(observed));
+  function latest(data){
+    if(extensions)return data?.modules?.packing;
+    const web=data?.modules?.web,full=data?.progress;
+    if(!full||pendingUpdate(web))return web;
+    return !pendingUpdate(full)&&web?.at>full.at?web:full;
+  }
+  const observed=latest(info);
+  const polling=!!watch || pendingUpdate(observed);
   useEffect(()=>{
     if(watch && observed?.id && observed.id!==watch.before)
       statusRef.current?.scrollIntoView?.({block:"start"});
@@ -60,8 +66,8 @@ export default function Updates({ extensions = false }) {
       try {
         const {data}=await api.get(base,{timeout:5000});
         if(stopped)return;
-        if(!data?.runtime)throw Error();
-        const p=data.progress;
+        if(!data?.runtime&&!data?.modules)throw Error();
+        const p=latest(data);
         if(watch && (!p || p.id===watch.before || (watch.id && p.id!==watch.id))){
           if(!watch.sending && ++misses>=5){
             setWatch(null);
@@ -78,7 +84,7 @@ export default function Updates({ extensions = false }) {
       } catch(err) {
         if(stopped)return;
         if([401,403].includes(err.response?.status)){
-          setWatch(null);setInfo(old=>({...old,progress:null,csrf:null}));
+          setWatch(null);setInfo(old=>({...old,progress:null,modules:null,csrf:null}));
           setConnection(t("Accedi di nuovo per verificare l’esito in Aggiornamenti.","Sign in again to check the result in Updates."));
           return;
         }
@@ -90,7 +96,7 @@ export default function Updates({ extensions = false }) {
     };
     poll();
     return ()=>{stopped=true;clearTimeout(timer)};
-  },[polling,watch,t]);
+  },[polling,watch,t,extensions]);
   const headers = () => ({ "X-BC-CSRF": info.csrf });
   async function inspect(file) {
     setNotice("");
@@ -126,9 +132,9 @@ export default function Updates({ extensions = false }) {
     setBusy(true);
     setNotice("");
     const full=operation==="download"||operation==="runtime";
-    const before=info.progress?.id;
+    const before=observed?.id;
     setConnection("");
-    if(full)setWatch({before,sending:true});
+    setWatch({before,sending:true});
     try {
       const response=await api.post(
         base + "/apply",
@@ -141,6 +147,7 @@ export default function Updates({ extensions = false }) {
       if(full){
         setWatch({before,id:response.data?.operationId});return;
       }
+      setWatch(null);
       await refresh();
       setNotice(
         t(
@@ -149,8 +156,7 @@ export default function Updates({ extensions = false }) {
         ),
       );
     } catch(error) {
-      if(!full)failed();
-      else if([400,401,403,429].includes(error.response?.status)){
+      if([400,401,403,429].includes(error.response?.status)){
         setWatch(null);
         setNotice(error.response.status===429?t("Attendi prima di riprovare.","Wait before retrying."):t("Verifica la sessione, le credenziali e il secondo fattore.","Check session, credentials and second factor."));
       }else{
@@ -181,8 +187,8 @@ export default function Updates({ extensions = false }) {
         {busy && !watch && <progress />}
         {notice}
       </p>
-      {!extensions&&<div ref={statusRef} style={{scrollMarginTop:"5rem"}}><UpdateProgress item={watch&&watch.before===observed?.id?null:observed} connection={connection}/></div>}
-      {!extensions&&info?.csrf===null&&<a href="/admin">{t("Accedi","Sign in")}</a>}
+      <div ref={statusRef} style={{scrollMarginTop:"5rem"}}><UpdateProgress item={watch&&watch.before===observed?.id?null:observed&&{...observed,source:info?.edition}} connection={connection}/></div>
+      {info?.csrf===null&&<a href="/admin">{t("Accedi","Sign in")}</a>}
       {info && (
         <>
           {!extensions && <p className="font-semibold">{t("Edizione installata", "Installed edition")} · {info.edition}</p>}
