@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import {join,resolve} from "node:path";
 import {tmpdir} from "node:os";
-import {spawn} from "node:child_process";
+import {spawn,execFileSync} from "node:child_process";
 import {once} from "node:events";
 import {setTimeout as delay} from "node:timers/promises";
 import {randomBytes,generateKeyPairSync,sign,randomInt} from "node:crypto";
@@ -34,15 +34,35 @@ const random=()=>randomBytes(32).toString("hex");
 const env={HOST:"127.0.0.1",PORT:String(randomInt(26000,39000)),ADMIN_PIN:random(),SESSION_SECRET:random(),DB_FILE:join(tmp,"shop.db"),ONCHAIN_ENABLED:"false",SMTP_ENABLED:"false",ENABLE_WEBHOOKS:"false"};
 const config=join(tmp,".env");
 fs.writeFileSync(config,Object.entries(env).map(x=>x.join("=")).join("\n"),{mode:0o600});
-new Database(env.DB_FILE).close();
+// Refuse an unprepared store, then provision only the disposable test database.
+// The production supervisor must never create or migrate these tables.
+const {technicalBarrier}=await import("./runtime-finance.js");
+const blank=new Database(env.DB_FILE);
+assert.throws(()=>technicalBarrier(blank),/SCHEMA_REQUIRED_recovery_state/);
+blank.close();
+execFileSync(process.execPath,["--input-type=module","-e",`
+  import {db} from "./db.js";
+  import {securityTables} from "./admin-security.js";
+  import {initializeSlots,technicalBarrier} from "./runtime-finance.js";
+  securityTables(db);initializeSlots(db);technicalBarrier(db);
+  db.close();
+`],{cwd:import.meta.dirname,env:{...env,HOME:tmp,PATH:process.env.PATH,NODE_ENV:"test",DOTENV_CONFIG_PATH:config}});
+
 const guard=join(tmp,"local.cjs");
 fs.writeFileSync(guard,`const net=require('node:net'); const original=net.Socket.prototype.connect;
 net.Socket.prototype.connect=function(...args){const p=Array.isArray(args[0])?args[0][0]:args[0];
 if(!String(p?.path||p).startsWith(__dirname+"/pm2/")&&(p?.host||args[1])!=="127.0.0.1")throw Error("Off-machine request refused");return original.apply(this,args)};`);
 const pm2=process.argv.includes("--pm2");
 const entry=join(root,"v1/server/runtime-supervisor.mjs");
-const child=spawn(pm2?"pm2-runtime":process.execPath,pm2?["start",entry,"--name","bc-lab","--no-autorestart"]:[entry],{env:{...env,PM2_HOME:join(tmp,"pm2"),PM2_DISCRETE_MODE:"true",PATH:process.env.PATH,HOME:tmp,NODE_OPTIONS:"--require="+guard,DOTENV_CONFIG_PATH:config,BC_RUNTIME_ROOT:root},cwd:tmp,stdio:"inherit"});
+// The supervisor drains its own worker. PM2 must signal only its direct child.
+const ecosystem=join(tmp,"ecosystem.config.cjs");
+if(pm2) fs.writeFileSync(ecosystem,"module.exports="+JSON.stringify({apps:[{
+ name:"bc-lab",script:entry,cwd:tmp,instances:1,exec_mode:"fork",
+ autorestart:false,treekill:false,kill_timeout:30000
+}]}),{flag:"wx",mode:0o600});
+const child=spawn(pm2?"pm2-runtime":process.execPath,pm2?["start",ecosystem]:[entry],{env:{...env,PM2_HOME:join(tmp,"pm2"),PM2_DISCRETE_MODE:"true",PATH:process.env.PATH,HOME:tmp,NODE_OPTIONS:"--require="+guard,DOTENV_CONFIG_PATH:config,BC_RUNTIME_ROOT:root},cwd:tmp,stdio:"inherit"});
 const done=once(child,"exit");
+let completed=false;
 let cookie="",csrf="";
 const url="http://127.0.0.1:"+env.PORT;
 async function waitFor(n,expected){
@@ -84,7 +104,15 @@ try{
  await waitFor(2,"rollback");
  assert.equal(fs.readdirSync(join(tmp,".bancarella-recovery")).filter(x=>x.endsWith(".bcbak")).length,2);
  console.log("Deliberately incomplete frontend refused. Signed revision 2 restored.");
+ completed=true;
 }finally{
  child.kill("SIGTERM");await done;
- fs.rmSync(tmp,{recursive:true,force:true});
+ try{
+  if(completed){
+   const marker=JSON.parse(fs.readFileSync(join(root,"activation.json")));
+   assert.equal(marker.stage,"QUIET");
+   assert.equal(marker.sequence,2);
+   console.log("Verified QUIET on revision 2 after shutdown.");
+  }
+ }finally{fs.rmSync(tmp,{recursive:true,force:true})}
 }

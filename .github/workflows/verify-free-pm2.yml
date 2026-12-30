@@ -1,0 +1,31 @@
+name: Free supervisor under PM2 with a prepared disposable database
+on:
+  push:
+    branches: [validation/cc06-pm2-r2-20261230]
+permissions:
+  contents: read
+jobs:
+  pm2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - name: Check the parent, application tree and test harness
+        run: |
+          test "$(git rev-parse HEAD^)" = "b086671dfdde22f66a8edcfeb1b7a000670ecc0c"
+          test "$(git rev-parse HEAD^:server/runtime-e2e.mjs)" = "d0f1946acb3e4e2e04719f74943257d01d9ff80a"
+          test "$(git rev-parse HEAD:server/runtime-e2e.mjs)" = "426841c9a6f0330b85bdbd82d164fd671a06dcdf"
+          git diff --exit-code HEAD^ HEAD -- . ':!server/runtime-e2e.mjs' ':!.github/workflows/verify-free-pm2.yml'
+      - name: Install locked dependencies without lifecycle scripts
+        run: |
+          (cd client && npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund && VITE_PREVIEW_MODE=false npm run build)
+          (cd server && npm ci --omit=dev --include=optional --ignore-scripts --no-audit --no-fund)
+          (cd .github/runtime-lab && npm ci --ignore-scripts --no-audit --no-fund)
+      - name: Verify HTTP update, rollback and graceful shutdown
+        run: env -i HOME="$RUNNER_TEMP" PATH="$GITHUB_WORKSPACE/.github/runtime-lab/node_modules/.bin:$PATH" node server/runtime-e2e.mjs --pm2
