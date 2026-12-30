@@ -1,0 +1,40 @@
+name: Free High runtime compatibility, PM2 and rollback
+on:
+  push:
+    branches: [validation/high-free-ci-20261230]
+permissions:
+  contents: read
+jobs:
+  pm2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: 401e854748500d09214d349ae4140e9e0e4925d1
+          fetch-depth: 2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - name: Check the parent, application tree and test harness
+        run: |
+          test "$(git rev-parse HEAD)" = "401e854748500d09214d349ae4140e9e0e4925d1"
+          test "$(git rev-parse HEAD^{tree})" = "652d010d658fee346ed4d611986fd7653511cb60"
+          test "$(git rev-parse HEAD^)" = "1bb91db33292f8db3837ff6dadf3c4836e52ac00"
+          test "$(git rev-parse HEAD^:server/runtime-e2e.mjs)" = "426841c9a6f0330b85bdbd82d164fd671a06dcdf"
+          test "$(git rev-parse HEAD:server/runtime-e2e.mjs)" = "426841c9a6f0330b85bdbd82d164fd671a06dcdf"
+          sha256sum -c - <<'SUMS'
+          14dba42471e199f9a6c0fb9ed811418fd4b9066ed4be04f00bfb1a16623dfcb1  server/runtime-supervisor.mjs
+          14ba4853c6fb805c5856ae7e570779e56b2418e603009dc8387220153b6de453  server/runtime-gate.js
+          143d35e54b80550f06aa36e860ba03711920f92cfbacd016aa02dbbf01fd98e3  server/runtime-finance.js
+          52a165fdfc81b0d379e93a9a24c29a338b41db8d5e753dacae25f8c43eff5b64  server/runtime-release.js
+          SUMS
+      - name: Install locked dependencies without lifecycle scripts
+        run: |
+          (cd client && npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund && VITE_PREVIEW_MODE=false npm run build)
+          (cd server && npm ci --ignore-scripts --include=dev --include=optional --no-audit --no-fund && NODE_ENV=test DB_FILE="$RUNNER_TEMP/http.sqlite" DOTENV_CONFIG_PATH=/dev/null node_modules/.bin/vitest run --no-file-parallelism tests/{update-transfer,update-progress,release-offer,releases,release-health}.test.js)
+          (cd server && npm ci --omit=dev --include=optional --ignore-scripts --no-audit --no-fund)
+          (cd .github/runtime-lab && npm ci --ignore-scripts --no-audit --no-fund)
+      - name: Verify HTTP update, rollback and graceful shutdown
+        run: env -i HOME="$RUNNER_TEMP" PATH="$GITHUB_WORKSPACE/.github/runtime-lab/node_modules/.bin:$PATH" node server/runtime-e2e.mjs --pm2
