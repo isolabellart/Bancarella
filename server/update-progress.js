@@ -72,7 +72,15 @@ export function updateProgress(root){
    try{save("queued")}catch{}
    return {...result,operationId:r.id};
   }catch(err){
-   reason ||= err.code==="ENOSPC"?"space":issues.includes(r.phase)?r.phase:"storage";
+   // The installed supervisor pins runtime-release.js byte for byte. Diagnose
+   // its generic refusal here, without changing authorization or retrying.
+   if(!reason&&err?.message==="Runtime update refused"){
+    try{
+     const space=fs.statfsSync(root,{bigint:true});
+     if(space.bavail*space.bsize<16777216n)reason="space";
+    }catch{/* Retain the observed phase when capacity cannot be measured. */}
+   }
+   reason ||= err?.code==="ENOSPC"?"space":issues.includes(r.phase)?r.phase:"storage";
    try{save("failed",{reason})}catch{}
    throw err;
   }finally{live=undefined}

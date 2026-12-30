@@ -49,3 +49,31 @@ for(const [scenario,reason] of [['space','space'],['short','download'],['corrupt
   }
  });
 }
+
+it('retains the fixed supervisor protocol used by the installed runtime',async()=>{
+ const {createHash}=await import('node:crypto');
+ const expected={
+  'runtime-supervisor.mjs':'14dba42471e199f9a6c0fb9ed811418fd4b9066ed4be04f00bfb1a16623dfcb1',
+  'runtime-gate.js':'14ba4853c6fb805c5856ae7e570779e56b2418e603009dc8387220153b6de453',
+  'runtime-finance.js':'143d35e54b80550f06aa36e860ba03711920f92cfbacd016aa02dbbf01fd98e3',
+  'runtime-release.js':'52a165fdfc81b0d379e93a9a24c29a338b41db8d5e753dacae25f8c43eff5b64',
+ };
+ for(const [path,hash] of Object.entries(expected))
+  expect(createHash('sha256').update(fs.readFileSync(new URL('../'+path,import.meta.url))).digest('hex')).toBe(hash);
+});
+
+it('reports the fixed runtime space floor only on a confirmed low-space refusal',async()=>{
+ const dir=fs.mkdtempSync(join(tmpdir(),'bc-runtime-space-'));
+ try{
+  fs.writeFileSync(join(dir,'state.json'),JSON.stringify({active:1,highest:1}));
+  const body={sequence:2,operation:'download',digest:'b'.repeat(64)};
+  const observer=updateProgress(dir);
+  const stat=vi.spyOn(fs,'statfsSync');
+  for(const [blocks,reason] of [[4095n,'space'],[4096n,'checking'],[null,'checking']]){
+   if(blocks===null)stat.mockImplementation(()=>{throw Error('private detail')});
+   else stat.mockReturnValue({bavail:blocks,bsize:4096n});
+   await expect(observer.run(body,1,async()=>{},async()=>{throw Error('Runtime update refused')},()=>true)).rejects.toThrow('Runtime update refused');
+   expect(observer.status()).toMatchObject({reason,phase:'failed'});
+  }
+ }finally{vi.restoreAllMocks();fs.rmSync(dir,{recursive:true,force:true})}
+});
