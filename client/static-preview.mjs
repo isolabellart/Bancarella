@@ -5,6 +5,7 @@ import {once} from "node:events";
 import fs from "node:fs";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
+import {adapt} from "./demo-transform.mjs";
 import {build} from "vite";
 import assert from "node:assert/strict";
 import sharp from "../server/node_modules/sharp/dist/index.mjs";
@@ -87,7 +88,11 @@ try{
    available,isUnique:false,quantityAvailable:available?6:0,maxQuantity:available?6:0,priceSats:available?price:null,
    showDimensions:false,widthCm:0,heightCm:0,depthCm:0,imageAspectRatio:width/height,
    images:[full],mainImageUrl:full,mainImageThumbUrl:thumb,thumbUrls:[thumb],absThumbUrls:[thumb],imageUrls:[full],absImageUrls:[full],zoom:[null]});
-  data[key]=detail;
+  if(explore){
+   for(const field of ["featuredProductId","featuredProductId2"])if(settings[field]===p.id)settings[field]="demo-"+(i+1);
+   for(const record of [p,detail])Object.assign(record,{id:"demo-"+(i+1),createdAt:7-i,displayOrder:7-i,imageVersion:"demo-"+(i+1)});
+   data["/products/"+p.id]=detail;
+  }else data[key]=detail;
   // Genuine image pyramid at the available source resolution; no fabricated high-resolution detail.
   if(i===0||i===1){
    const z={id:"63"+String(i).padStart(2,"0"),width,height,maxLevel:Math.ceil(Math.log2(Math.max(width,height)))};
@@ -112,12 +117,16 @@ await build({root,envDir:false,base:prefix,build:{outDir:output,emptyOutDir:fals
  name:"static-review",enforce:"pre",
  transform(code,id){
   if(explore){
+   if(id.includes("/src/admin/"))code=code.replaceAll('href="/admin/','href="#/admin/');
+   const adapted=adapt(code,id);
+   if(adapted!==undefined)return adapted;
+   if(id.endsWith("/src/pages/ProductDetail.jsx"))code=code.replace("new URL(`/product/","new URL(`/#/product/");
    if(id.endsWith("/src/main.jsx"))return 'import DemoBar from "../demo-bar.jsx";\n'+code.replace("BrowserRouter,","HashRouter as BrowserRouter,").replace("<BrowserRouter>","<BrowserRouter><DemoBar/>");
    if(id.endsWith("/src/services/api.js"))return 'import {demoApi} from "../../demo-api.js";\n'+code+'\ndemoApi(api,'+JSON.stringify(prefix)+');';
    if(id.endsWith("/src/admin/AdminApp.jsx"))return code.replace("<Login />",'<Navigate to="/admin/dashboard" replace/>').replace("{ Routes,", "{ Navigate, Routes,");
    if(id.endsWith("/src/admin/i18n.jsx")||id.endsWith("/src/store/storefrontLanguage.jsx"))return code.replace(/(localStorage.setItem\([^;]+;)/,'$1 window.dispatchEvent(new Event("demo-lang"));');
    if(id.endsWith("/src/admin/StudioEditor.jsx"))return code.replace('src="/?atelierPreview=1"','src="'+prefix+'?atelierPreview=1"');
-   if(id.endsWith("/src/admin/Products.jsx"))return code.replace("Studio salva la bozza sul Mac.","Demo.").replace("Studio saves this draft on your Mac.","Demo.");
+   if(id.endsWith("/src/admin/Products.jsx"))return code.replace("JPEG · PNG · WebP · TIFF · 32 MiB · 80 MP","Demo · JPEG · PNG · WebP · 32 MiB · 1280 px").replace("Studio salva la bozza sul Mac.","Demo.").replace("Studio saves this draft on your Mac.","Demo.");
    if(id.endsWith("/src/components/Footer.jsx"))return code.replace('to="/admin"','to="/admin/dashboard"');
   }
   if(id.endsWith("/src/pages/ProductDetail.jsx"))return code.replace(">ISOLABELLART</span>",">{remoteSettings?.storeName || 'Bancarella'}</span>");
@@ -141,8 +150,15 @@ await build({root,envDir:false,base:prefix,build:{outDir:output,emptyOutDir:fals
  },
  transformIndexHtml(html){
  if(explore)html=html.replace("<head>",`<head><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="connect-src 'self'; object-src 'none'; frame-src 'self'; form-action 'none'; base-uri 'none'">`);
- return html.replace("Lightning Shop","Bancarella").replace(/<link rel="preconnect"[^>]+>/g,"").replace("<head>",`<head><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src ${explore?"'self'":"'none'"}; form-action 'none'; base-uri 'none'">`)}
+ return html.replace("Lightning Shop","Bancarella").replace(/<link rel="preconnect"[^>]+>/g,"").replace("<head>",`<head><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self' data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src ${explore?"'self'":"'none'"}; form-action 'none'; base-uri 'none'">`)}
 }]});
 if(prefix==="/")for(const file of ["isolabellart-logo.webp","studio-atelier.webp"])fs.rmSync(join(output,"bancarella",file),{force:true});
-fs.writeFileSync(join(output,"catalog.json"),JSON.stringify(data),{flag:"wx"});
+// Carry each original asset only once, preserving its bytes.
+const images=[],lookup=new Map();
+const records=JSON.stringify(data,(_,v)=>{
+ if(typeof v!=="string"||!v.startsWith("data:image/"))return v;
+ if(!lookup.has(v)){lookup.set(v,images.length);images.push(v)}
+ return {$sample:lookup.get(v)};
+});
+fs.writeFileSync(join(output,"catalog.json"),JSON.stringify(explore?{records,images}:data),{flag:"wx"});
 console.log("Synthetic static storefront ready",data["/products"].length);

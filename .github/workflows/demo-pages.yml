@@ -1,0 +1,53 @@
+name: Bancarella · verified static demo
+on:
+  push:
+    branches: [demo/high-static-20261230]
+permissions: {}
+concurrency:
+  group: storefront-preview
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Install pinned packages and build SQLite only
+        run: |
+          npm ci --prefix client --ignore-scripts --include=optional --include=dev --no-audit
+          npm ci --prefix server --ignore-scripts --include=optional --include=dev --no-audit
+          cd server
+          npm rebuild better-sqlite3 --build-from-source
+      - name: Export synthetic shop and require the reviewed bytes
+        run: |
+          set -euo pipefail
+          node client/static-preview.mjs "$RUNNER_TEMP" root explore
+          cd "$RUNNER_TEMP/Bancarella"
+          test -z "$(find . ! -type d ! -type f -print -quit)"
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/manifest"
+          sha256sum "$RUNNER_TEMP/manifest"
+          echo "22537b28cacfefb9c0f66dfc094765e45625155bd30ed1d44b37b7b68759ed6d  $RUNNER_TEMP/manifest" | sha256sum -c - || { cat "$RUNNER_TEMP/manifest"; exit 1; }
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
+        with:
+          path: ${{ runner.temp }}/Bancarella
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346

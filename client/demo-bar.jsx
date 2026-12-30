@@ -10,7 +10,8 @@ export default function DemoBar(){
   return ()=>window.removeEventListener("demo-lang",update);
  },[admin]);
  function reset(){
-  for(const k of ["cart_v1","bc-static-final-prep","bc-admin-theme","ls-storefront-theme","bc-admin-lang","ls-storefront-language"])localStorage.removeItem(k);
+  sessionStorage.removeItem("bc-demo-v1");sessionStorage.removeItem("bc-demo-cart");
+  for(const k of ["cart_v1","bc-hide-release-offer","bc-static-final-prep","bc-admin-theme","ls-storefront-theme","bc-admin-lang","ls-storefront-language"])localStorage.removeItem(k);
   history.replaceState(null,"",location.pathname);location.reload();
  }
  if(window.parent!==window)return null;
