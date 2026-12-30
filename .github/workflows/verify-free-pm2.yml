@@ -1,0 +1,34 @@
+name: Verify signed Free runtime under PM2
+on:
+  push:
+    branches: [validation/cc06-pm2-20261230]
+permissions:
+  contents: read
+jobs:
+  free:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: b086671dfdde22f66a8edcfeb1b7a000670ecc0c
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - name: Check immutable inputs
+        run: |
+          test "$(git rev-parse HEAD)" = "b086671dfdde22f66a8edcfeb1b7a000670ecc0c"
+          test "$(git rev-parse HEAD^{tree})" = "e1f128e48ba7d1e810b0699571a0bca22346eb71"
+          for d in client server .github/runtime-lab; do
+            (cd "$d" && npm ci --ignore-scripts --include=dev --include=optional --no-fund --no-audit)
+          done
+      - name: Check admin and server changes
+        run: |
+          (cd client && node_modules/.bin/vitest run src/admin/{Updates,UpdateProgress}.test.jsx && VITE_PREVIEW_MODE=false npm run build)
+          (cd server && NODE_ENV=test DB_FILE="$RUNNER_TEMP/test.sqlite" DOTENV_CONFIG_PATH=/dev/null node_modules/.bin/vitest run --no-file-parallelism tests/{update-transfer,update-progress,release-offer,releases,release-health}.test.js)
+      - name: Exercise disposable supervisor and rollback
+        run: |
+          cd server
+          npm ci --omit=dev --ignore-scripts --include=optional --no-audit --no-fund
+          env -i HOME="$RUNNER_TEMP" PATH="$GITHUB_WORKSPACE/.github/runtime-lab/node_modules/.bin:$PATH" node runtime-e2e.mjs --pm2
