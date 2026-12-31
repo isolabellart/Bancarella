@@ -94,7 +94,7 @@ function begin(connection){
   // Forbid even provisional changes to existing commercial data.
   for(const table of ['orders','payment_receipts','products','product_images','zoom_sets','zoom_tiles',
     'xpub_state','digital_purchases','order_delivery','order_status_emails','settings','shop_edition','recovery_state','release_slots',
-    ...db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('plus_sessions','plus_intents','plus_holds','plus_events','plus_delivery','plus_notices','plus_breakdowns','plus_attempts')").all().map(r=>r.name)]){
+    ...db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('historical_settlements','plus_sessions','plus_intents','plus_holds','plus_events','plus_delivery','plus_notices','plus_breakdowns','plus_attempts')").all().map(r=>r.name)]){
     for(const op of ['INSERT','UPDATE','DELETE']){
       const name='bc_guard_'+guards.length;
       db.exec('CREATE TEMP TRIGGER '+name+' AFTER '+op+' ON main.'+table+

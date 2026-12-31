@@ -1,6 +1,6 @@
 // Synchronous, read-only accounting checks. Schema creation is a separate operation.
 import {createHash,createPublicKey,verify} from 'node:crypto';
-import {readFileSync,statSync} from 'node:fs';
+import {existsSync,readFileSync,statSync} from 'node:fs';
 import {join} from 'node:path';
 const check=(ok,code)=>{if(!ok)throw Error(code)};
 const ref=x=>typeof x==='string'&&x.trim()===x&&x.length>0;
@@ -57,6 +57,47 @@ function verifiedClosures(context){
   }
   return result;
 }
+// Migrated, already shipped BTC orders only. No accounting replay or invented timestamps.
+// The shop-specific trust anchor and manifest digest live in both signed release slots.
+export const historyDDL='CREATE TABLE historical_settlements(id INTEGER PRIMARY KEY CHECK(id=1), signed TEXT NOT NULL, signatures TEXT NOT NULL)';
+export function settlementDigest(o){
+  const fields=['id','createdAt','items','status','subtotalSats','shippingSats','totalSats','paymentMethod',
+    'paymentHash','paymentRequest','lnurlVerifyUrl','onchainId','onchainTxid','onchainProvider','onchainAddress',
+    'onchainStatus','onchainAmountSats','onchainConfirmedSats','onchainMempoolSats','xpubIndex'];
+  return sha(JSON.stringify(fields.map(k=>[k,o[k]])));
+}
+function historical(db,context){
+  const policyFile=context.slot&&join(context.slot,'server','settlement-keys.json');
+  const present=db.prepare("SELECT sql FROM main.sqlite_schema WHERE name='historical_settlements' AND type='table'").get();
+  const configured=policyFile&&existsSync(policyFile);
+  if(!present&&!configured)return new Map();
+  check(present&&canonical(present.sql)===canonical(historyDDL)&&configured,'HISTORY_POLICY');
+  check(statSync(policyFile).size<16384,'HISTORY_POLICY');
+  const p=JSON.parse(readFileSync(policyFile,'utf8'));
+  const hash=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
+  check(hash(p.shop)&&hash(p.manifest)&&p.keys?.length===2&&Array.isArray(p.keys),'HISTORY_POLICY');
+  const row=db.prepare('SELECT signed,signatures FROM main.historical_settlements WHERE id=1 AND length(CAST(signed AS BLOB)) BETWEEN 1 AND 4194304 AND length(signatures)<1024').get();
+  check(row&&typeof row.signed==='string'&&sha(row.signed)===p.manifest,'HISTORY_MANIFEST');
+  const signatures=JSON.parse(row.signatures);
+  check(Array.isArray(signatures)&&signatures.length===2,'HISTORY_SIGNATURE');
+  const seen=new Set();
+  for(const pem of p.keys){
+    const key=createPublicKey(pem);
+    check(key.asymmetricKeyType==='ed25519'&&signatures.some(s=>typeof s==='string'&&s.length===88&&verify(null,Buffer.from(row.signed),key,Buffer.from(s,'base64'))),'HISTORY_SIGNATURE');
+    seen.add(key.export({type:'spki',format:'der'}).toString('hex'));
+  }
+  check(seen.size===2,'HISTORY_SIGNATURE');
+  const doc=JSON.parse(row.signed);
+  check(doc.domain==='bancarella.settled.v1'&&doc.shop===p.shop&&hash(doc.source)&&
+    Array.isArray(doc.entries)&&doc.entries.length>0&&doc.entries.length===p.count,'HISTORY_SCOPE');
+  const result=new Map(),proofs=new Set();
+  for(const e of doc.entries){
+    check(hash(e.digest)&&hash(e.evidence)&&!proofs.has(e.evidence)&&!result.has(e.digest)&&
+      e.settled===true&&integer(e.amount)&&e.amount>0&&['lightning','onchain'].includes(e.rail),'HISTORY_EVIDENCE');
+    proofs.add(e.evidence);result.set(e.digest,e);
+  }
+  return result;
+}
 function noChain(o){
   return ['onchainProvider','onchainId','onchainSwapId','onchainAddress','onchainTxid','onchainStatus',
     'onchainBip21','onchainExpiresAt','boltzSwapId','boltzAddress','boltzStatus'].every(k=>o[k]==null||o[k]==='')&&
@@ -77,11 +118,20 @@ export function financialBarrier(db,edition,context={}){
     check(!references.has(k)||references.get(k)===id,'AMBIGUOUS_REFERENCE');
     references.set(k,id);
   }
+  const history=historical(db,context);
   let closures;
   for(const o of db.prepare('SELECT * FROM orders').iterate()){
     const r=receipt.get(o.id),settled=paid.has(o.status);
     check(ref(o.id)&&integer(o.totalSats)&&(settled||closed.has(o.status)),'PAYMENT_REVIEW');
-    if(settled){
+    const key=history.size?settlementDigest(o):null;
+    const past=history.get(key);
+    if(past){
+      check(!r&&o.status==='SHIPPED'&&past.rail===o.paymentMethod&&past.amount===o.totalSats,'HISTORY_CONFLICT');
+      const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/i.test(x);
+      check(past.rail==='lightning'?hex(o.paymentHash)&&ref(o.paymentRequest)&&ref(o.lnurlVerifyUrl):
+        hex(o.onchainTxid)&&integer(o.xpubIndex)&&o.onchainProvider==='xpub'&&!o.paymentHash&&!o.paymentRequest,'HISTORY_REFERENCE');
+      history.delete(key);
+    }else if(settled){
       check(r?.allocation==='allocated'&&r.amountSats===o.totalSats&&integer(r.receivedAt)&&r.receivedAt>0&&
         ['PENDING','EXPIRED','FAILED'].includes(r.previousStatus),'RECEIPT_MISMATCH');
     }else check(!r,'TERMINAL_WITH_RECEIPT');
@@ -118,6 +168,7 @@ export function financialBarrier(db,edition,context={}){
       }
     }
   }
+  check(!history.size,'HISTORY_INCOMPLETE');
   check(!closures?.size,'STALE_CLOSURE');
   if(context.audit)check(context.audit(db,other,context.preparing===true)===true,'PRIVATE_REVIEW');
   else for(const {name} of db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND substr(name,1,5)='plus_'").all()){
