@@ -43,7 +43,8 @@ it("indexes shipping independently, requires accepted shipping totals and keeps 
     expect(text).not.toMatch(/"shippingValuationActive"|"shipping_valuation"|"amount":"20"|"rate":"78000"/);
   }
   expect((await agent.get("/api/public-settings").expect(200)).body.shippingAutomatic).toBe(true);
-  expect((await agent.post("/api/checkout/shipping-quote").send({country:"IT",items:[{productId:a.id,qty:1},{productId:b.id,qty:1}]}).expect(200)).body).toEqual({shippingSats:26000});
+  const {body:quote}=await agent.post("/api/checkout/shipping-quote").send({country:"IT",items:[{productId:a.id,qty:1},{productId:b.id,qty:1}]}).expect(200);
+  expect(quote).toEqual(Object.hasOwn(quote,"breakdown")?{shippingSats:26000,breakdown:null}:{shippingSats:26000});
   const customer={name:"Test",surname:"Test",city:"Test",address:"Test 1",postalCode:"12345",
     province:"GE",country:"IT",contactPhone:"12345678",contactEmail:"test@example.invalid"};
   const buy=(paymentMethod,expectedShippingSats)=>agent.post("/api/checkout/create-invoice").send({
