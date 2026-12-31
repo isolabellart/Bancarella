@@ -1,7 +1,7 @@
 name: Free runtime compatibility, PM2 and rollback
 on:
   push:
-    branches: [validation/cc07-free-20261230]
+    branches: [validation/h3-history-pm2-20261231]
 permissions:
   contents: read
 jobs:
@@ -18,13 +18,13 @@ jobs:
           node-version: '24.24.0'
       - name: Check the parent, application tree and test harness
         run: |
-          test "$(git rev-parse HEAD^)" = "b086671dfdde22f66a8edcfeb1b7a000670ecc0c"
-          test "$(git rev-parse HEAD^:server/runtime-e2e.mjs)" = "d0f1946acb3e4e2e04719f74943257d01d9ff80a"
+          test "$(git rev-parse HEAD^)" = "2cc2bd36526efa49d027d8fd8e49de04d70f06c8"
+          test "$(git rev-parse HEAD^:server/runtime-e2e.mjs)" = "426841c9a6f0330b85bdbd82d164fd671a06dcdf"
           test "$(git rev-parse HEAD:server/runtime-e2e.mjs)" = "426841c9a6f0330b85bdbd82d164fd671a06dcdf"
           sha256sum -c - <<'SUMS'
           14dba42471e199f9a6c0fb9ed811418fd4b9066ed4be04f00bfb1a16623dfcb1  server/runtime-supervisor.mjs
-          14ba4853c6fb805c5856ae7e570779e56b2418e603009dc8387220153b6de453  server/runtime-gate.js
-          143d35e54b80550f06aa36e860ba03711920f92cfbacd016aa02dbbf01fd98e3  server/runtime-finance.js
+          ab4dcd7294697590d7dc615df6ed52d0452f5f704ed8dddd5f526e77da0b559d  server/runtime-gate.js
+          3cd99cd552611283f087dfe91fc1c814df6e2defa1d145da29e7758b6d5f5114  server/runtime-finance.js
           52a165fdfc81b0d379e93a9a24c29a338b41db8d5e753dacae25f8c43eff5b64  server/runtime-release.js
           SUMS
       - name: Install locked dependencies without lifecycle scripts
