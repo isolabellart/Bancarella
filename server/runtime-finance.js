@@ -98,6 +98,26 @@ function historical(db,context){
   }
   return result;
 }
+// Legacy on-chain checkout stored its BIP21 URI in paymentRequest as well.
+export function legacyOnchainRequest(o){
+  if(!o.paymentRequest)return true;
+  const p=o.paymentRequest;
+  if(!ref(p)||p!==o.onchainBip21||!ref(o.onchainAddress)||!p.startsWith('bitcoin:'))return false;
+  const [address,query,...extra]=p.slice(8).split('?');
+  if(address!==o.onchainAddress||extra.length||p.includes('#'))return false;
+  const params=new URLSearchParams(query);
+  const seen=new Set();
+  for(const [k,v] of params){
+    if(seen.has(k)||!['amount','label','message'].includes(k))return false;
+    seen.add(k);
+    if(k==='amount'){
+      if(!/^\d+(?:\.\d{1,8})?$/.test(v))return false;
+      const [whole,fraction='']=v.split('.');
+      if(!integer(o.totalSats)||BigInt(whole)*100000000n+BigInt(fraction.padEnd(8,'0'))!==BigInt(o.totalSats))return false;
+    }
+  }
+  return true;
+}
 function noChain(o){
   return ['onchainProvider','onchainId','onchainSwapId','onchainAddress','onchainTxid','onchainStatus',
     'onchainBip21','onchainExpiresAt','boltzSwapId','boltzAddress','boltzStatus'].every(k=>o[k]==null||o[k]==='')&&
@@ -129,7 +149,7 @@ export function financialBarrier(db,edition,context={}){
       check(!r&&o.status==='SHIPPED'&&past.rail===o.paymentMethod&&past.amount===o.totalSats,'HISTORY_CONFLICT');
       const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/i.test(x);
       check(past.rail==='lightning'?hex(o.paymentHash)&&ref(o.paymentRequest)&&ref(o.lnurlVerifyUrl):
-        hex(o.onchainTxid)&&integer(o.xpubIndex)&&o.onchainProvider==='xpub'&&!o.paymentHash&&!o.paymentRequest,'HISTORY_REFERENCE');
+        hex(o.onchainTxid)&&integer(o.xpubIndex)&&o.onchainProvider==='xpub'&&!o.paymentHash&&legacyOnchainRequest(o),'HISTORY_REFERENCE');
       history.delete(key);
     }else if(settled){
       check(r?.allocation==='allocated'&&r.amountSats===o.totalSats&&integer(r.receivedAt)&&r.receivedAt>0&&
