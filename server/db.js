@@ -774,6 +774,7 @@ export const ProductNostrPosts = {
           coordinates,
           kind,
           rawContent,
+          lastContentHash,
           nowTs,
           nowTs
         );
