@@ -1,4 +1,4 @@
-name: Free runtime compatibility, PM2 and rollback
+name: Free Debian Node runtime compatibility, PM2 and rollback
 on:
   push:
     branches: [validation/h3-history-pm2-20261231]
@@ -15,11 +15,11 @@ jobs:
           fetch-depth: 2
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '24.24.0'
+          node-version: '24.22.1'
       - name: Check the parent, application tree and test harness
         run: |
-          test "$(git rev-parse HEAD^)" = "2cc2bd36526efa49d027d8fd8e49de04d70f06c8"
-          test "$(git rev-parse HEAD^:server/runtime-e2e.mjs)" = "426841c9a6f0330b85bdbd82d164fd671a06dcdf"
+          test "$(git rev-parse HEAD^^)" = "2cc2bd36526efa49d027d8fd8e49de04d70f06c8"
+          test "$(git rev-parse HEAD^^:server/runtime-e2e.mjs)" = "426841c9a6f0330b85bdbd82d164fd671a06dcdf"
           test "$(git rev-parse HEAD:server/runtime-e2e.mjs)" = "426841c9a6f0330b85bdbd82d164fd671a06dcdf"
           sha256sum -c - <<'SUMS'
           14dba42471e199f9a6c0fb9ed811418fd4b9066ed4be04f00bfb1a16623dfcb1  server/runtime-supervisor.mjs
