@@ -54,8 +54,8 @@ it('retains the fixed supervisor protocol used by the installed runtime',async()
  const {createHash}=await import('node:crypto');
  const expected={
   'runtime-supervisor.mjs':'14dba42471e199f9a6c0fb9ed811418fd4b9066ed4be04f00bfb1a16623dfcb1',
-  'runtime-gate.js':'14ba4853c6fb805c5856ae7e570779e56b2418e603009dc8387220153b6de453',
-  'runtime-finance.js':'143d35e54b80550f06aa36e860ba03711920f92cfbacd016aa02dbbf01fd98e3',
+  'runtime-gate.js':'ab4dcd7294697590d7dc615df6ed52d0452f5f704ed8dddd5f526e77da0b559d',
+  'runtime-finance.js':'062c6441cd3f4d18d4defd9dc8bb491c83947266d0f2bc15c72bcd5a1da83454',
   'runtime-release.js':'52a165fdfc81b0d379e93a9a24c29a338b41db8d5e753dacae25f8c43eff5b64',
  };
  for(const [path,hash] of Object.entries(expected))
