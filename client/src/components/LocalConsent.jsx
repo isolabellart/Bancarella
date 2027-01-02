@@ -15,15 +15,15 @@ function source() {
   } catch {}
   return "unknown";
 }
-export default function LocalConsent() {
+export default function LocalConsent({automatic=false}) {
   const { language } = useStorefrontLanguage(),
     it = language === "it";
   const { pathname } = useLocation(),
     last = useRef(null);
   const [choice, choose] = useState(null);
   useEffect(() => {
-    permission(choice);
-    if (choice && last.current !== pathname) {
+    permission(automatic || choice,automatic);
+    if ((automatic || choice) && last.current !== pathname) {
       const m = pathname.match(/^\/product\/([\w-]{1,80})$/);
       if (
         m ||
@@ -39,8 +39,8 @@ export default function LocalConsent() {
       }
     }
     return () => permission(false);
-  }, [choice, pathname]);
-  if (navigator.globalPrivacyControl || navigator.doNotTrack === "1")
+  }, [automatic, choice, pathname]);
+  if (automatic || navigator.globalPrivacyControl || navigator.doNotTrack === "1")
     return null;
   return (
     <aside className="container mx-auto p-4 text-sm">

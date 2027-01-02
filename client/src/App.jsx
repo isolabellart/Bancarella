@@ -78,7 +78,7 @@ export default function App() {
         </Routes>
         </Suspense>
       </main>
-      {!PREVIEW_MODE && !inFrame && settings?.localAnalytics && <LocalConsent/>}
+      {!PREVIEW_MODE && !inFrame && settings?.localAnalytics && <LocalConsent automatic={settings.aggregateAnalytics===true}/>}
       <Footer />
     </div>
     </StorefrontLanguageProvider>

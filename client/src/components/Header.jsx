@@ -447,6 +447,7 @@ function BancarellaHeader({
   const activeNav = ({
     "/": "home",
     "/gallery": "gallery",
+    "/digital": "digital",
     "/about": "about",
     "/commissions": "commissions"
   })[pathname] || "";
@@ -456,6 +457,9 @@ function BancarellaHeader({
   const options = atelier?.menu || initialMenu;
   const extra = ["shipping", "testimonials", "thoughts"];
   const links = options.filter(row => !row.hidden && (row.id !== "thoughts" || settings?.homepageThoughtsEnabled));
+  if (settings?.digitalEnabled && settings.digitalMenu && !links.some(x=>x.href==="/digital"))
+    links.push({id:"digital",href:"/digital"});
+  const digitalTitle=tx("Digital products","Prodotti digitali");
   const languageSwitch = secondary && (
     <div className="language-switch" role="group" aria-label={tx("Choose language","Scegli la lingua")}>
       {["en", secondary].map(code => <button key={code} type="button" className={language === code ? "active" : ""}
@@ -484,7 +488,7 @@ function BancarellaHeader({
 
   const menuItem = (row, mobile=false) => (
     <button type="button" key={row.id}
-      aria-label={label(atelier,language,row.id)}
+      aria-label={row.id==="digital"?digitalTitle:label(atelier,language,row.id)}
       className={[activeNav === row.id && "nav-active", row.id === "search" && "nav-search-item",
         mobile && extra.includes(row.id) && "nav-mobile-section-link"].filter(Boolean).join(" ")}
       onClick={() => navigate(row)}>
@@ -494,7 +498,7 @@ function BancarellaHeader({
         aria-hidden="true">
         <circle cx="11" cy="11" r="8" />
         <path d="m21 21-4.35-4.35" />
-      </svg>) : label(atelier,language,row.id,row.href)}
+      </svg>) : row.id==="digital"?digitalTitle:label(atelier,language,row.id,row.href)}
     </button>
   );
   const brandLogo =

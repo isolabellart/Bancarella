@@ -7,10 +7,13 @@ import { useAdminI18n } from "./i18n.jsx";
 export default function Login() {
   const [pin, setPin] = useState("");
   const [second,setSecond]=useState(false);
+  const [recovery,setRecovery]=useState(false);
+  const otp = second && !recovery;
   const nav = useNavigate();
   const { t } = useAdminI18n();
 
   async function submit() {
+    if (otp && !/^\d{6}$/.test(pin)) return;
     try {
       const {data}=await api.post(second?"/admin/second":"/admin/login",second?{code:pin.trim()}:{pin});
       setPin("");
@@ -28,15 +31,32 @@ export default function Login() {
         {t("Accesso Amministratore", "Admin Login")}
       </div>
       <input
-        type="password" autoComplete={second?"one-time-code":"current-password"}
-        aria-label={second?t("Codice o codice di recupero","Code or recovery code"):"PIN"}
-        value={pin} onChange={e=>setPin(e.target.value)}
-        placeholder={second?t("Codice o codice di recupero","Code or recovery code"):t("PIN o password","PIN or password")}
+        key={second ? recovery ? "recovery" : "totp" : "pin"}
+        type={otp?"text":"password"}
+        autoComplete={otp?"one-time-code":recovery?"off":"current-password"}
+        inputMode={otp?"numeric":undefined}
+        autoCapitalize="none" spellCheck={false}
+        aria-label={otp?t("Codice 2FA","2FA code"):recovery?t("Codice di recupero","Recovery code"):"PIN"}
+        value={pin} onChange={e=>{
+          const value=otp ? e.target.value.replace(/\s/g,"") : e.target.value;
+          if (!otp || /^\d{0,6}$/.test(value)) setPin(value);
+        }}
+        onPaste={otp ? e=>{
+          e.preventDefault();
+          const value=e.clipboardData.getData("text").replace(/\s/g,"");
+          if (/^\d{6}$/.test(value)) setPin(value);
+        } : undefined}
+        placeholder={otp?t("Codice 2FA","2FA code"):recovery?t("Codice di recupero","Recovery code"):t("PIN o password","PIN or password")}
         className="admin-login-pin w-full px-4 py-3 rounded-2xl bg-slate-950 ring-1 ring-white/10"
         onKeyDown={e=>e.key==="Enter" && submit()}
       />
-      {second && <button className="mt-2" onClick={()=>{setSecond(false);setPin("")}}>{t("Torna al PIN","Back to PIN")}</button>}
-      <AsyncButton className="admin-login-submit mt-4" onClick={submit} busyText={t("Verifico PIN...", "Checking PIN...")}>
+      {second && <div className="mt-2 flex justify-between">
+        <button type="button" onClick={()=>{setSecond(false);setRecovery(false);setPin("")}}>{t("Torna al PIN","Back to PIN")}</button>
+        <button type="button" onClick={()=>{setRecovery(!recovery);setPin("")}}>
+          {recovery?t("Usa codice 2FA","Use 2FA code"):t("Usa codice di recupero","Use recovery code")}
+        </button>
+      </div>}
+      <AsyncButton className="admin-login-submit mt-4" onClick={submit} busyText={second?t("Verifico…","Checking…"):t("Verifico PIN...", "Checking PIN...")}>
         {t("Accedi", "Sign in")}
       </AsyncButton>
     </div>

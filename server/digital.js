@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { requireAdmin } from "./middleware.js";
 import express from "express";
@@ -11,14 +12,17 @@ export function digitalTables(db) {
  CREATE TABLE IF NOT EXISTS digital_purchases(
    orderId TEXT PRIMARY KEY REFERENCES orders(id), asset TEXT NOT NULL REFERENCES digital_assets(id),
    granted INTEGER, token TEXT, expires INTEGER, downloads INTEGER DEFAULT 0);
- CREATE TABLE IF NOT EXISTS digital_catalog_states(asset TEXT PRIMARY KEY REFERENCES digital_assets(id) ON DELETE CASCADE, state TEXT NOT NULL)`);
+ CREATE TABLE IF NOT EXISTS digital_catalog_states(asset TEXT PRIMARY KEY REFERENCES digital_assets(id) ON DELETE CASCADE, state TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS digital_page(id INTEGER PRIMARY KEY CHECK(id=1),sales INTEGER,menu INTEGER,footer INTEGER);
+ CREATE TABLE IF NOT EXISTS digital_details(asset TEXT PRIMARY KEY REFERENCES digital_assets(id) ON DELETE CASCADE,
+ description TEXT,cover BLOB)`);
 }
 export function registerDigital(
   app,
   db,
   security,
   Orders,
-  { enabled, invoice },
+  { enabled, invoice, available = true },
 ) {
   digitalTables(db);
   const path = "/api/admin/digital",
@@ -29,7 +33,34 @@ export function registerDigital(
       : req.session.cid;
   // Edition-specific private files never belong to the public digital catalog.
   const catalog = app.locals.catalogAssetPredicate || "1";
-  const metadata = "id,title,version,sats,hash,length(content) bytes,active";
+  function page(){
+    const row=db.prepare("SELECT sales,menu,footer FROM digital_page WHERE id=1").get();
+    const sales=!!(available && (row ? row.sales : enabled));
+    return {enabled:sales,menu:sales && !!row?.menu,footer:sales && (!row || !!row.footer)};
+  }
+  app.locals.digitalPage=page;
+  const metadata = `id,title,version,sats,hash,length(content) bytes,active,
+    COALESCE((SELECT description FROM digital_details WHERE asset=digital_assets.id),'') description,
+    EXISTS(SELECT 1 FROM digital_details WHERE asset=digital_assets.id AND cover IS NOT NULL) hasCover`;
+  const visible = db.prepare("SELECT sales,menu,footer FROM digital_page WHERE id=1");
+  app.post(path+"/page",requireAdmin,security.csrf,(req,res)=>{
+    const {sales,menu,footer}=req.body||{};
+    if (![sales,menu,footer].every(v=>typeof v==="boolean")) return res.sendStatus(400);
+    if (sales && !available) return res.sendStatus(409);
+    db.prepare("INSERT OR REPLACE INTO digital_page VALUES(1,?,?,?)").run(+sales,+menu,+footer);
+    res.json(page());
+  });
+  const image = db.prepare("SELECT cover FROM digital_details WHERE asset IN (SELECT id FROM digital_assets WHERE id=? AND (active=1 OR ?=1) AND "+catalog+")");
+  function cover(admin) {
+    return (req,res)=>{
+      if (!admin && !page().enabled) return res.sendStatus(404);
+      const data=image.get(req.params.id,+admin)?.cover;
+      if (!data) return res.sendStatus(404);
+      res.set({"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; sandbox"}).type("image/webp").send(data);
+    };
+  }
+  app.get(path+"/cover/:id",requireAdmin,cover(true));
+  app.get(pub+"/cover/:id",cover(false));
   const adminMetadata = metadata + ",COALESCE((SELECT state FROM digital_catalog_states WHERE asset=digital_assets.id),CASE WHEN active=1 THEN 'active' ELSE 'inactive' END) state,EXISTS(SELECT 1 FROM digital_purchases WHERE asset=digital_assets.id) protected";
   const setState = db.prepare("INSERT INTO digital_catalog_states(asset,state) VALUES(?,?) ON CONFLICT(asset) DO UPDATE SET state=excluded.state");
   const lookup = db.prepare("SELECT "+adminMetadata+" FROM digital_assets WHERE id=? AND "+catalog);
@@ -68,7 +99,8 @@ export function registerDigital(
   }
   app.get(path, requireAdmin, (_req, res) =>
     res.json({
-      enabled,
+      ...page(), available,
+      visibility:visible.get()||{sales:+!!enabled,menu:0,footer:1},
       assets: db
         .prepare(
           "SELECT " + adminMetadata + " FROM digital_assets WHERE "+catalog+" ORDER BY created DESC",
@@ -82,15 +114,36 @@ export function registerDigital(
     security.csrf,
     express.raw({
       type: "application/octet-stream",
-      limit: "8mb",
+      limit: "9mb",
       inflate: false,
     }),
-    (req, res) => {
-      const { title, version, price } = req.query,
-        sats = Number(price);
+    async (req, res) => {
+      let {title,version,price}=req.query;
+      let content=req.body, description="", cover=null;
+      if (!Buffer.isBuffer(content)) return fail(res,400,"FILE_SIZE");
+      if (req.get("X-BC-Digital")==="1") {
+        try {
+          const n=content.readUInt32BE();
+          if (!n || n>32768 || n+4>content.length) throw Error();
+          const fields=JSON.parse(content.subarray(4,n+4));
+          ({title,version,price,description}=fields);
+          const bytes=fields.cover;
+          if (!Number.isSafeInteger(bytes)||bytes<0||bytes>983040 ||
+              typeof description!=="string"||description.length>4000) throw Error();
+          if (bytes) {
+            const source=content.subarray(4+n,4+n+bytes);
+            const img=sharp(source,{limitInputPixels:24000000,failOn:"warning"});
+            const info=await img.metadata();
+            if (!["jpeg","png","webp"].includes(info.format)||info.pages>1) throw Error();
+            cover=await img.rotate().resize({width:1400,height:1400,fit:"inside",withoutEnlargement:true}).webp({quality:90}).toBuffer();
+          }
+          content=content.subarray(4+n+bytes);
+        } catch {return fail(res,400,"INVALID_METADATA")}
+      }
+      const sats = Number(price);
       if (!valid(title,version,sats)) return fail(res,400,"INVALID_METADATA");
-      if (!Buffer.isBuffer(req.body) || !req.body.length || req.body.length>8388608)
-        return fail(res,400,"FILE_SIZE");
+      if (!content.length || content.length>8388608)
+        return fail(res,413,"FILE_SIZE");
       const id = randomUUID();
       try {
         db.transaction(() => {
@@ -101,10 +154,11 @@ export function registerDigital(
           title.trim(),
           version,
           sats,
-          digest(req.body),
-          req.body,
+          digest(content),
+          content,
           Date.now(),
         );
+        db.prepare("INSERT INTO digital_details VALUES(?,?,?)").run(id,description,cover);
         setState.run(id,"draft");
         }).immediate();
         res.json({ id });
@@ -147,6 +201,7 @@ export function registerDigital(
         } else {
           if (item.protected) return "HAS_ORDERS";
           if (item.active) return "ACTIVE";
+          db.prepare("DELETE FROM digital_details WHERE asset=?").run(id);
           db.prepare("DELETE FROM digital_catalog_states WHERE asset=?").run(id);
           db.prepare("DELETE FROM digital_assets WHERE id=?").run(id);
         }
@@ -157,7 +212,7 @@ export function registerDigital(
     } catch(error) { return saveError(res,error); }
   });
   app.get(pub, opts, (req, res) => {
-    const assets = enabled
+    const assets = page().enabled
       ? db
           .prepare(
             "SELECT " +
@@ -172,10 +227,12 @@ export function registerDigital(
      JOIN digital_assets a ON a.id=d.asset WHERE d.granted IS NOT NULL AND o.clientId IN (?,?) AND d.asset IN (SELECT id FROM digital_assets WHERE ${catalog})`,
       )
       .all(owner(req), req.session.cid);
-    res.json({ assets, rights });
+    const mode=app.locals.paymentOptions?.()?.mode||"bitcoin";
+    res.json({ assets:assets.map(a=>({...a,minor:app.locals.digitalQuote?.(a)?.minor||null})), rights, mode });
   });
   app.post(pub + "/invoice", opts, limited, async (req, res) => {
-    if (!enabled) return res.sendStatus(404);
+    if (!page().enabled) return res.sendStatus(404);
+    if (app.locals.paymentOptions?.()?.mode==="fiat") return res.sendStatus(409);
     const { asset, email, expected } = req.body || {};
     if (
       typeof email !== "string" ||
@@ -241,6 +298,18 @@ export function registerDigital(
       if (order) Orders.finishPending(order.id, "FAILED");
       res.sendStatus(409);
     }
+  });
+  app.post(pub+"/checkout",opts,limited,async(req,res)=>{
+    if (!page().enabled || !app.locals.digitalCheckout) return res.sendStatus(404);
+    const {asset,email,expected,minor,token}=req.body||{};
+    if (typeof asset!=="string"||typeof email!=="string"||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||
+        typeof token!=="string"||!/^[a-f0-9-]{36}$/.test(token))return res.sendStatus(400);
+    try {
+      const item=lookup.get(asset);
+      if (!item?.active||item.sats!==expected) return res.sendStatus(409);
+      const result=await app.locals.digitalCheckout({item,email,minor,token,buyer:owner(req)});
+      res.json(result);
+    } catch {res.sendStatus(409)}
   });
   // A short-lived token is bound to the authenticated session and travels only in the POST body.
   app.post(pub + "/token", opts, limited, (req, res) => {

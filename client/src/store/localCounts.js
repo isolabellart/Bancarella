@@ -1,5 +1,7 @@
 let allowed = false;
-export function permission(value) {
+let aggregate = false;
+export function permission(value, automatic = false) {
+  aggregate = automatic === true;
   allowed = value === true;
 }
 export function localCount(
@@ -12,13 +14,15 @@ export function localCount(
     !allowed ||
     navigator.globalPrivacyControl ||
     navigator.doNotTrack === "1" ||
-    !globalThis.crypto?.randomUUID
+    (!aggregate && !globalThis.crypto?.randomUUID)
   )
     return;
   try {
     fetch("/api/local-count", {
       method: "POST",
       mode: "same-origin",
+      credentials: aggregate ? "omit" : "same-origin",
+      cache:"no-store",
       referrerPolicy: "no-referrer",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -26,8 +30,7 @@ export function localCount(
         kind,
         product,
         source,
-        nonce: crypto.randomUUID(),
-        consent: true,
+        ...(aggregate ? {} : {nonce: crypto.randomUUID(), consent:true}),
       }),
     }).catch(() => {});
   } catch {}

@@ -281,7 +281,7 @@ app.use(makeCors(CORS_ORIGIN));
 app.use(sessions(SESSION_SECRET));
 const security=adminSecurity(db,{pin:ADMIN_PIN,secret:SESSION_SECRET,shop:()=>String(Settings.getAll().storeName||"Admin")});
 app.use(security.guard);
-if(!PREVIEW_MODE)mountEdition({app,db,security,requireAdmin,Orders,testing:TEST_MODE,pricing:()=>Pricing.snapshot(),
+if(!PREVIEW_MODE)mountEdition({app,db,security,requireAdmin,Orders,siteOrigin,testing:TEST_MODE,pricing:()=>Pricing.snapshot(),
  provider:PAYMENT_PROVIDER,invoice:amount=>createInvoiceSats({amount,memo:"Digital product"}),status:args=>invoiceStatus(args),
  notice:async(o,ch)=>{
   const payment=orderPaymentDetails(o);
@@ -348,7 +348,7 @@ app.use((req, res, next) => {
 
 // Ensure a long-lived buyer client id (per browser) for order history
 app.use((req, res, next) => {
-  if (!req.session.cid) req.session.cid = crypto.randomUUID();
+  if (req.path !== "/api/local-count" && !req.session.cid) req.session.cid = crypto.randomUUID();
   next();
 });
 
@@ -1206,6 +1206,7 @@ app.post(
 
 app.get("/api/health", (req, res) => res.json({ ok: true,runtime:process.env.BC_RUNTIME_SEQUENCE }));
 app.get("/api/public-settings", async (req, res) => {
+  res.set("Cache-Control","private, no-store");
   const settings = Settings.getPublic();
     if (PREVIEW_MODE) {
       const previewFields = [
@@ -1261,8 +1262,12 @@ app.get("/api/public-settings", async (req, res) => {
 
   res.json({
     ...settings,
-    paymentOptions:app.locals.paymentOptions?.(),digitalEnabled,
+    paymentOptions:app.locals.paymentOptions?.(),
+    digitalEnabled:app.locals.digitalPage?.().enabled===true,
+    digitalMenu:app.locals.digitalPage?.().menu===true,
+    digitalFooter:app.locals.digitalPage?.().footer===true,
     localAnalytics: counts.active() && !req.session?.admin,
+    aggregateAnalytics: counts.aggregate && counts.active() && !req.session?.admin,
     nostrShopPubkey,
     nostrCommentsReadOnly: !getShopKeys()
   });
@@ -1654,7 +1659,7 @@ app.put("/api/cart", (req, res) => {
 security.register(app);
 adoptionRoutes(app,db,security);
 const digitalEnabled=!TEST_MODE&&!PREVIEW_MODE&&PAYMENT_PROVIDER==="lnurl"&&process.env.DIGITAL_STORE_ENABLED==="true";
-registerDigital(app,db,security,Orders,{enabled:digitalEnabled,invoice:amount=>createInvoiceSats({amount,memo:"Digital product"})});
+registerDigital(app,db,security,Orders,{enabled:digitalEnabled,available:!TEST_MODE&&!PREVIEW_MODE&&PAYMENT_PROVIDER==="lnurl",invoice:amount=>createInvoiceSats({amount,memo:"Digital product"})});
 const counts=analytics(app,db,security,{excluded:TEST_MODE||PREVIEW_MODE});
 const baseIndex=DEV?"":loadIndexHtml(path.resolve(__dirname,"../client/dist"));
 const controller=!TEST_MODE&&!PREVIEW_MODE&&process.env.BC_RUNTIME_ROOT && path.isAbsolute(process.env.DB_FILE||"") ?

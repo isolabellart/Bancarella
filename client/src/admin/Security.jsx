@@ -1,3 +1,4 @@
+import { uploadBackup } from "./uploadBackup.js";
 import React, { useEffect, useState } from "react";
 import api from "../services/api.js";
 import QR from "../components/QR.jsx";
@@ -66,19 +67,15 @@ export default function Security({ backup = false }) {
         config.onDownloadProgress = (p) =>
           setNotice(t("Scaricati ", "Downloaded ") + size(p.loaded));
       } else if (action === "verify" || action === "stage") {
-        const meta = new TextEncoder().encode(
-          JSON.stringify({ ...credentials, password }),
-        );
-        const length = new DataView(new ArrayBuffer(4));
-        length.setUint32(0, meta.length);
-        body = new Blob([length, meta, file], {
-          type: "application/octet-stream",
-        });
-        config.headers["Content-Type"] = "application/octet-stream";
-        config.onUploadProgress = (p) =>
-          setNotice(t("Caricati ", "Uploaded ") + size(p.loaded));
+        body = null;
       } else if (action === "reminder") body = extra;
-      const { data } = await api.post(path, body, config);
+      const { data } = body === null
+        ? await uploadBackup(api, action, { ...credentials, password }, file, config.headers,
+            (offset,total,retry) => setNotice(offset === total
+              ? t("Trasferimento completato. Verifica in corso…","Upload complete. Verifying…")
+              : (retry ? t("Ripresa da ","Resuming at ") : t("Ricevuti ","Received ")) +
+                size(offset) + " / " + size(total)))
+        : await api.post(path, body, config);
       if(action==="password"){window.location.replace("/admin");return}
       let message = t("Operazione completata.", "Done.");
       if (action === "backup") {
@@ -278,7 +275,7 @@ export default function Security({ backup = false }) {
             {t("Archivio cifrato", "Encrypted archive")}
             <input
               type="file"
-              accept=".bcbak"
+              accept=".bcbak" disabled={busy}
               onChange={(e) => setFile(e.target.files[0])}
             />
           </label>

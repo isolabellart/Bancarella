@@ -83,3 +83,28 @@ it("issues a shipping-free digital invoice and gates each download on the paid o
     db.prepare("SELECT downloads FROM digital_purchases").pluck().get(),
   ).toBe(1);
 });
+
+it("keeps the catalog and converted cover private until both publication controls are active", async()=>{
+ const {db,Orders}=await freshDb(), app=express();
+ app.use(express.json(),(req,res,next)=>{req.session={cid:"synthetic",admin:req.get("x-admin")==="1"};next()});
+ registerDigital(app,db,{csrf:(_req,_res,next)=>next()},Orders,{enabled:false});
+ const admin="/api/admin/digital",pub="/api/digital";
+ const page={sales:true,menu:true,footer:false};
+ await request(app).post(admin+"/page").send(page).expect(401);
+ const image=await (await import("sharp")).default({create:{width:4,height:3,channels:3,background:"red"}}).png().toBuffer();
+ const meta=Buffer.from(JSON.stringify({title:"My work",description:"Description",version:"1",price:"1000",cover:image.length}));
+ const length=Buffer.alloc(4);length.writeUInt32BE(meta.length);
+ const upload=await request(app).post(admin).set("x-admin","1").set("X-BC-Digital","1").type("application/octet-stream")
+   .send(Buffer.concat([length,meta,image,Buffer.from("asset")])).expect(200);
+ const id=upload.body.id;
+ await request(app).get(admin+"/cover/"+id).set("x-admin","1").expect("Content-Type",/webp/).expect(200);
+ await request(app).get(pub+"/cover/"+id).expect(404);
+ const saved=await request(app).post(admin+"/page").set("x-admin","1").send(page).expect(200);
+ expect(saved.body).toEqual({enabled:true,menu:true,footer:false});
+ expect((await request(app).get(pub)).body.assets).toHaveLength(0);
+ await request(app).post(admin+"/availability").set("x-admin","1").send({id,active:true}).expect(200);
+ await request(app).get(pub+"/cover/"+id).expect(200);
+ expect((await request(app).get(pub)).body.assets[0]).toMatchObject({description:"Description",bytes:5,hasCover:1});
+ await request(app).post(admin+"/page").set("x-admin","1").send({...page,sales:false}).expect(200);
+ await request(app).get(pub+"/cover/"+id).expect(404);
+});

@@ -292,7 +292,7 @@ export default function Updates({ extensions = false }) {
                   <label>
                     {t("Nuovo codice 2FA", "Fresh 2FA code")}
                     <input
-                      inputMode="numeric"
+                      inputMode="numeric" autoComplete="one-time-code"
                       value={code}
                       onChange={(e) => setCode(e.target.value)}
                     />

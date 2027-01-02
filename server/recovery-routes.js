@@ -1,3 +1,4 @@
+import { uploads } from "./recovery-upload.js";
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -103,6 +104,26 @@ export function recoveryRoutes(
   const prefix = "/api/admin/recovery/";
   let busy = false,
     last = 0;
+  uploads(app, security, {
+    root, privateRoot,
+    acquire() {
+      if (busy || Date.now() - last < 2000) return false;
+      busy = true;
+      last = Date.now();
+      return true;
+    },
+    release() { busy = false; },
+    async verify({action, path, work, password}) {
+      try {
+        const { result } = await job({action, source:path, work, root, password, studio});
+        audit(db, action);
+        return result;
+      } catch {
+        audit(db, "recovery-failed");
+        throw Error("Verification failed");
+      }
+    },
+  });
   app.post(prefix + "reminder", requireAdmin, security.csrf, (req, res) => {
     if (![0, 1, 7, 30].includes(req.body?.days)) return res.sendStatus(400);
     db.prepare("UPDATE recovery_state SET reminder=? WHERE id=1").run(

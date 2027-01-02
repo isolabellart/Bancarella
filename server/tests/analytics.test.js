@@ -83,3 +83,25 @@ it("ingests only allowed events, deduplicates bursts and drops old data without 
   );
   expect(Products.get(p.id)).toBeTruthy();
 });
+
+it("isolates aggregate mode from cookies, referrers, personal fields and error details",async()=>{
+ const {db}=await freshDb();
+ securityTables(db);
+ const app=express();
+ app.use(express.json(),(req,res,next)=>{req.session={admin:req.get("x-admin")==="1"};next()});
+ const auth=(_req,_res,next)=>next();
+ const stats=analytics(app,db,{csrf:auth,stepUp:()=>auth},{aggregate:true});
+ const admin="/api/admin/analytics";
+ await request(app).post(admin).set("x-admin","1").send({enabled:true,days:30}).expect(200);
+ const post=(headers={},fields={})=>request(app).post("/api/local-count").set("Sec-Fetch-Site","same-origin")
+   .set("User-Agent","Android").set(headers).send({page:"home",kind:"page",source:"unknown",...fields}).expect(204);
+ for(const headers of [{DNT:"1"},{"Sec-GPC":"1"},{"x-admin":"1"},{Cookie:"a=b"},{Referer:"https://site.invalid"},{Authorization:"test"}])await post(headers);
+ await post({},{nonce:randomUUID()});
+ await post();stats.flush();
+ expect(db.prepare("SELECT sum(n) FROM analytics_daily").pluck().get()).toBe(1);
+ db.exec("CREATE TRIGGER blocked BEFORE INSERT ON analytics_daily BEGIN SELECT RAISE(ABORT,'private-error'); END");
+ await post();stats.flush();
+ const result=await request(app).get(admin).set("x-admin","1").expect(200);
+ expect(result.body.diagnostics).toEqual({failedBatches:1,lostEvents:1});
+ expect(result.text).not.toContain("private-error");
+});

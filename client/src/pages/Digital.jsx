@@ -1,3 +1,4 @@
+import { acceptHostedURL } from "../store/hosted.js";
 import React, { useState, useEffect } from "react";
 import api from "../services/api.js";
 import QR from "../components/QR.jsx";
@@ -45,10 +46,19 @@ export default function Digital() {
       clearTimeout(timer);
     };
   }, [invoice]);
-  async function buy(asset, email) {
+  const attempts=React.useRef(new Map());
+  async function buy(asset, email, card) {
     wait(true);
     fail(false);
     try {
+      if (card) {
+        const key=JSON.stringify([asset.id,asset.sats,asset.minor,email]);
+        if (!attempts.current.has(key)) attempts.current.set(key,crypto.randomUUID());
+        const {data}=await api.post(path+"/checkout",{asset:asset.id,expected:asset.sats,minor:asset.minor,email,token:attempts.current.get(key)});
+        if (!acceptHostedURL(data.url)) throw Error();
+        location.assign(data.url);
+        return;
+      }
       pay(
         (
           await api.post(path + "/invoice", {
@@ -110,13 +120,15 @@ export default function Digital() {
             key={a.id}
             onSubmit={(e) => {
               e.preventDefault();
-              buy(a, new FormData(e.target).get("email"));
+              buy(a, new FormData(e.target).get("email"), e.nativeEvent.submitter?.value==="card");
             }}
             className="my-6 grid gap-3"
           >
             <h2>
               {a.title} · {a.version}
             </h2>
+            {!!a.hasCover&&<img src={"/api/digital/cover/"+encodeURIComponent(a.id)} alt="" className="w-full h-auto"/>}
+            {a.description&&<p className="whitespace-pre-wrap">{a.description}</p>}
             <label>
               Email{" "}
               <input
@@ -126,9 +138,11 @@ export default function Digital() {
                 required
               />
             </label>
-            <button disabled={busy}>
+            {list.mode!=="fiat"&&<button disabled={busy}>
               {it ? "Paga" : "Pay"} · {a.sats} sats · Lightning
-            </button>
+            </button>}
+            {a.minor!=null&&<button disabled={busy} value="card">{it?"Paga con carta":"Pay by card"} · {(a.minor/100).toFixed(2)} EUR</button>}
+            {list.mode==="fiat"&&a.minor==null&&<p>{it?"Pagamento non disponibile":"Payment unavailable"}</p>}
           </form>
         ))
       )}

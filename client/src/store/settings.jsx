@@ -50,7 +50,11 @@ function loadCachedSettings() {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(CACHE_KEY);
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const cached=JSON.parse(raw);
+    delete cached.localAnalytics;
+    delete cached.aggregateAnalytics;
+    return cached;
   } catch {
     return null;
   }
@@ -73,6 +77,8 @@ function persistCachedSettings(val) {
     // Resolve public alias visibility afresh on every visit.
     const cache = { ...val };
     delete cache.aboutNostrProfiles;
+    delete cache.localAnalytics;
+    delete cache.aggregateAnalytics;
     window.localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
   } catch {
     // ignore storage errors

@@ -25,7 +25,7 @@ export function analytics(
   app,
   db,
   security,
-  { excluded = false, clock = Date.now } = {},
+  { excluded = false, clock = Date.now, aggregate = false } = {},
 ) {
   db.exec(`CREATE TABLE IF NOT EXISTS analytics_policy(id INTEGER PRIMARY KEY CHECK(id=1),enabled INTEGER,days INTEGER,since TEXT);
  INSERT OR IGNORE INTO analytics_policy VALUES(1,0,90,NULL);
@@ -42,6 +42,7 @@ export function analytics(
   }
   const read = () =>
     db.prepare("SELECT enabled,days,since FROM analytics_policy").get();
+  let failedBatches = 0, lostEvents = 0;
   let policy = read(),
     minute = 0,
     budget = 0;
@@ -58,7 +59,10 @@ export function analytics(
     try {
       write(queue);
     } catch {
-      /* Deliberately lossy. Never retry in checkout. */
+      // Never retain failed records or log the SQL, identifiers, URL or exception.
+      failedBatches++;
+      for (const n of queue.values()) lostEvents += n;
+      if (failedBatches === 1) console.warn("Local analytics: write failed");
     } finally {
       queue.clear();
     }
@@ -102,12 +106,12 @@ export function analytics(
       return end();
     const { page, kind, product = "", source, nonce, consent } = req.body || {};
     if (
-      consent !== true ||
+      (aggregate ? (req.get("Cookie") || req.get("Authorization") || req.get("Referer") ||
+        Object.keys(req.body||{}).some(k=>!["page","kind","product","source"].includes(k))) :
+        (consent !== true || typeof nonce !== "string" || !/^[a-f0-9-]{36}$/.test(nonce))) ||
       !pages.includes(page) ||
       !kinds.includes(kind) ||
       !sources.includes(source) ||
-      typeof nonce !== "string" ||
-      !/^[a-f0-9-]{36}$/.test(nonce) ||
       typeof product !== "string" ||
       (page === "product"
         ? !/^[\w-]{1,80}$/.test(product)
@@ -120,8 +124,8 @@ export function analytics(
       budget = 3000;
       seen.clear();
     }
-    if (budget-- <= 0 || seen.has(nonce) || queue.size >= 512) return end();
-    seen.set(nonce, true);
+    if (budget-- <= 0 || (!aggregate && seen.has(nonce)) || queue.size >= 512) return end();
+    if (!aggregate) seen.set(nonce, true);
     if (product && !valid.get(product)) return end();
     const device = /Android|Mobile|iPhone/i.test(agent) ? "mobile" : "other";
     const key = [utc(now), page, product, kind, source, device].join("|");
@@ -200,7 +204,7 @@ export function analytics(
     }
     res.json({
       policy,
-      excluded,demo,
+      excluded,demo,aggregate,diagnostics:{failedBatches,lostEvents},
       from,
       to,
       products,
@@ -210,5 +214,5 @@ export function analytics(
       devices: by("device"),
     });
   });
-  return { active, flush, prune };
+  return { active, flush, prune, aggregate };
 }
