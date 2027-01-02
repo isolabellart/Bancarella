@@ -311,7 +311,8 @@ app.use((err,req,res,next)=>{
     return res.status(err.status===413?413:400).json({error:"Invalid Admin request"});
   next(err);
 });
-app.use(logger());
+const logRequest=logger();
+app.use((req,res,next)=>req.path==="/api/local-count"?next():logRequest(req,res,next));
 // Re-check after slow request bodies in case an admin revoked the cookie in flight.
 app.use(security.guard);
 

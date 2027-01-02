@@ -90,6 +90,7 @@ it("keeps the catalog and converted cover private until both publication control
  registerDigital(app,db,{csrf:(_req,_res,next)=>next()},Orders,{enabled:false});
  const admin="/api/admin/digital",pub="/api/digital";
  const page={sales:true,menu:true,footer:false};
+ expect((await request(app).get(admin).set("x-admin","1").expect(200)).body.visibility).toEqual({sales:0,menu:0,footer:0});
  await request(app).post(admin+"/page").send(page).expect(401);
  const image=await (await import("sharp")).default({create:{width:4,height:3,channels:3,background:"red"}}).png().toBuffer();
  const meta=Buffer.from(JSON.stringify({title:"My work",description:"Description",version:"1",price:"1000",cover:image.length}));

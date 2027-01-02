@@ -100,7 +100,7 @@ export function registerDigital(
   app.get(path, requireAdmin, (_req, res) =>
     res.json({
       ...page(), available,
-      visibility:visible.get()||{sales:+!!enabled,menu:0,footer:1},
+      visibility:visible.get()||{sales:+!!enabled,menu:0,footer:+!!enabled},
       assets: db
         .prepare(
           "SELECT " + adminMetadata + " FROM digital_assets WHERE "+catalog+" ORDER BY created DESC",
